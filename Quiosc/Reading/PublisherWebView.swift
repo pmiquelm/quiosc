@@ -19,8 +19,15 @@ struct PublisherWebView: View {
     /// Called, debounced, while the owner scrolls the story itself (not a link
     /// followed from it), and once more on leaving.
     var onScrollFraction: ((Double) -> Void)? = nil
-    /// Filled with the live web view, for the Reader button.
+    /// Filled with the live web view, for Reader.
     var handle: WebViewHandle? = nil
+    /// True while Reader covers this page: Quiosc's bar stays on screen (it
+    /// holds the Reader button) and the site's header is put back.
+    var keepsBarVisible = false
+    /// The main frame started, finished, or failed to load a page.
+    var onPageStarted: (() -> Void)? = nil
+    var onPageFinished: (() -> Void)? = nil
+    var onPageFailed: (() -> Void)? = nil
 
     @State private var progress: Double = 0
     @State private var failed = false
@@ -41,9 +48,13 @@ struct PublisherWebView: View {
             onFailure: { failed = true },
             onChromeHidden: { hidden in
                 withAnimation(.easeInOut(duration: 0.2)) { chromeHidden = hidden }
-            }
+            },
+            keepsBarVisible: keepsBarVisible,
+            onPageStarted: onPageStarted,
+            onPageFinished: onPageFinished,
+            onPageFailed: onPageFailed
         )
-        .toolbar(chromeHidden ? .hidden : .visible, for: .navigationBar)
+        .toolbar(chromeHidden && !keepsBarVisible ? .hidden : .visible, for: .navigationBar)
         .overlay(alignment: .top) {
             if progress > 0, progress < 1 {
                 ProgressView(value: progress)
@@ -79,10 +90,17 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
     let onProgress: (Double) -> Void
     let onFailure: () -> Void
     let onChromeHidden: (Bool) -> Void
+    let keepsBarVisible: Bool
+    let onPageStarted: (() -> Void)?
+    let onPageFinished: (() -> Void)?
+    let onPageFailed: (() -> Void)?
 
     func makeCoordinator() -> Coordinator {
         let coordinator = Coordinator(onProgress: onProgress, onFailure: onFailure, onLeaveLivePage: onLeaveLivePage)
         coordinator.onChromeHidden = onChromeHidden
+        coordinator.onPageStarted = onPageStarted
+        coordinator.onPageFinished = onPageFinished
+        coordinator.onPageFailed = onPageFailed
         coordinator.storyURL = url
         coordinator.startFraction = startFraction
         coordinator.onScrollFraction = onScrollFraction
@@ -129,6 +147,17 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         context.coordinator.onLeaveLivePage = onLeaveLivePage
         context.coordinator.onScrollFraction = onScrollFraction
         context.coordinator.onChromeHidden = onChromeHidden
+        context.coordinator.onPageStarted = onPageStarted
+        context.coordinator.onPageFinished = onPageFinished
+        context.coordinator.onPageFailed = onPageFailed
+        if keepsBarVisible {
+            // Not during the view update: this reports back into SwiftUI state.
+            let coordinator = context.coordinator
+            DispatchQueue.main.async { [weak view] in
+                guard let view else { return }
+                coordinator.showChrome(in: view)
+            }
+        }
     }
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
@@ -159,6 +188,11 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         private var recording = false
         private var restoreStarted = false
         private var saveTask: Task<Void, Never>?
+
+        // Page events, for Reader
+        var onPageStarted: (() -> Void)?
+        var onPageFinished: (() -> Void)?
+        var onPageFailed: (() -> Void)?
 
         // Hide bars on scroll
         var onChromeHidden: ((Bool) -> Void)?
@@ -217,6 +251,12 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
             } else if travel < -24 {
                 setChrome(hidden: false, in: view)
             }
+        }
+
+        /// Both bars back, and the scroll travel forgotten.
+        func showChrome(in view: WKWebView) {
+            travel = 0
+            setChrome(hidden: false, in: view)
         }
 
         private func setChrome(hidden: Bool, in view: WKWebView) {
@@ -289,6 +329,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             travel = 0
             setChrome(hidden: false, in: webView)
+            onPageStarted?()
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -316,6 +357,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             if !mainFrameFailed { loadedOK = true }
             restore(in: webView)
+            onPageFinished?()
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -340,22 +382,18 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
             // -999 is a cancelled load (a redirect or a new tap), not a refusal.
             if ns.domain == NSURLErrorDomain, ns.code == NSURLErrorCancelled { return }
             onFailure()
+            onPageFailed?()
         }
     }
 }
 
 /// `SFSafariViewController` stays inside Quiosc and can use an existing
-/// Safari login. It is the fallback when a page refuses the embedded view,
-/// and, with `reader`, the owner's Reader button: Safari's own Reader, so
-/// Quiosc never rewrites or stores the page.
+/// Safari login. It is the fallback when a page refuses the embedded view.
 struct SafariSheet: UIViewControllerRepresentable {
     let url: URL
-    var reader = false
 
     func makeUIViewController(context: Context) -> SFSafariViewController {
-        let configuration = SFSafariViewController.Configuration()
-        configuration.entersReaderIfAvailable = reader
-        return SFSafariViewController(url: url, configuration: configuration)
+        SFSafariViewController(url: url)
     }
 
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}

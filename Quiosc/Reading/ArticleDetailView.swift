@@ -3,14 +3,11 @@ import WebKit
 
 /// Tapping a row stays inside Quiosc. Guardian/Ara with a stored body open
 /// the native reader; everything else opens the publisher's own logged-in
-/// page in the in-app web view. There is no Safari-app path.
+/// page in the in-app web view, shown as a Reader view when Reader is on.
+/// There is no Safari-app path.
 struct ArticleDetailView: View {
     @Bindable var article: Article
     @State private var linkURL: URL?
-    @State private var showReader = false
-    @State private var webHandle = WebViewHandle()
-    @State private var readerPage: ReaderExtractor.Page?
-    @State private var extracting = false
     /// Read once, so saving the place while scrolling does not redraw this view.
     @State private var startParagraph: Int?
     @State private var startFraction: Double?
@@ -27,17 +24,7 @@ struct ArticleDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
             .toolbar {
-                // Web stories only: Guardian and full Ara text are already clean.
-                if article.url != nil, article.nativeBodyHTML == nil {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            openReader()
-                        } label: {
-                            Label("Reader", systemImage: "doc.plaintext")
-                        }
-                        .disabled(extracting)
-                    }
-                }
+                // Web stories get the Reader button from ReadableWebView.
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         article.isSaved.toggle()
@@ -46,29 +33,8 @@ struct ArticleDetailView: View {
                     }
                 }
             }
-            .sheet(isPresented: $showReader) {
-                if let url = article.url {
-                    SafariSheet(url: url, reader: true)
-                        .ignoresSafeArea()
-                }
-            }
-            .sheet(item: $readerPage) { page in
-                NavigationStack {
-                    NativeReaderView(html: NativeReaderPage.html(for: article, extracted: page)) { url in
-                        readerPage = nil
-                        if url != article.url { linkURL = url }
-                    }
-                    .ignoresSafeArea(edges: .bottom)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { readerPage = nil }
-                        }
-                    }
-                }
-            }
             .navigationDestination(item: $linkURL) { url in
-                PublisherWebView(url: url)
+                ReadableWebView(url: url)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar(.hidden, for: .tabBar)
             }
@@ -93,36 +59,18 @@ struct ArticleDetailView: View {
             }
             .ignoresSafeArea(edges: .bottom)
         } else if let url = article.url {
-            PublisherWebView(
+            ReadableWebView(
                 url: url,
+                article: article,
                 archiveFile: ArticleArchive.existingFile(for: article),
                 onLeaveLivePage: archiveOnLeave,
                 startFraction: startFraction,
                 onScrollFraction: { [article] in article.readingFraction = $0 },
-                handle: webHandle
+                startParagraph: startParagraph,
+                onParagraph: { [article] in article.readingParagraph = $0 }
             )
-            .ignoresSafeArea(edges: .bottom)
         } else {
             ContentUnavailableView("This story has no link", systemImage: "link")
-        }
-    }
-
-    /// PROTOTYPE: Reader on the logged-in page already open here. If the
-    /// page cannot be parsed into a real article, Safari's Reader sheet as before.
-    private func openReader() {
-        guard let webView = webHandle.webView else {
-            showReader = true
-            return
-        }
-        extracting = true
-        Task { @MainActor in
-            let page = await ReaderExtractor.extract(from: webView)
-            extracting = false
-            if let page {
-                readerPage = page
-            } else {
-                showReader = true
-            }
         }
     }
 

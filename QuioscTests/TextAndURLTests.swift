@@ -86,6 +86,52 @@ final class HTMLSanitizerTests: XCTestCase {
     func testCommentsRemoved() {
         XCTAssertEqual(HTMLSanitizer.clean("<p>a<!-- <script>x</script> --></p>"), "<p>a</p>")
     }
+
+    func testHeadingsKeepTheirLevelWithinThree() {
+        XCTAssertEqual(
+            HTMLSanitizer.clean("<h1>Top</h1><h3>Sub</h3><p>a</p><h5>Small</h5>"),
+            "<h2>Top</h2><h3>Sub</h3><p>a</p><h4>Small</h4>"
+        )
+    }
+
+    func testFigureKeepsCaptionAndSetsCreditApart() {
+        let html = #"<figure><img src="https://i.com/a.jpg" alt="A"><figcaption><span class="visually-hidden">Image</span><span class="caption">Harbour at dawn.</span><span class="element-image__credit">Photograph: Someone</span></figcaption></figure>"#
+        XCTAssertEqual(
+            HTMLSanitizer.clean(html),
+            #"<figure><img src="https://i.com/a.jpg" alt="A"><figcaption>Harbour at dawn. <small>Photograph: Someone</small></figcaption></figure>"#
+        )
+    }
+
+    func testScreenReaderOnlyTextIsDropped() {
+        XCTAssertEqual(HTMLSanitizer.clean(#"<p>a<span hidden>secret</span><span class="sr-only">Advertisement</span></p>"#), "<p>a</p>")
+        // A credit class outside a figure is just text.
+        XCTAssertEqual(HTMLSanitizer.clean(#"<p class="credit">x</p>"#), "<p>x</p>")
+    }
+
+    func testTagsAreBalanced() {
+        XCTAssertEqual(
+            HTMLSanitizer.clean("<p>one<p>two<blockquote>q</blockquote></b>"),
+            "<p>one</p><p>two</p><blockquote>q</blockquote>"
+        )
+        XCTAssertEqual(HTMLSanitizer.clean("<ul><li>a<li>b"), "<ul><li>a</li><li>b</li></ul>")
+        let nested = "<ul><li>a<ul><li>b</li></ul></li></ul>"
+        XCTAssertEqual(HTMLSanitizer.clean(nested), nested)
+    }
+
+    func testEmptyElementsAreRemoved() {
+        XCTAssertEqual(HTMLSanitizer.clean("<p></p><figure><figcaption> </figcaption></figure><p>x</p>"), "<p>x</p>")
+    }
+
+    func testLazyImagesUseTheRealSource() {
+        let lazy = #"<img src="data:image/gif;base64,R0lG" srcset="https://i.com/a.jpg?w=400 400w, https://i.com/a.jpg?w=1200 1200w, https://i.com/a.jpg?w=2400 2400w">"#
+        XCTAssertEqual(HTMLSanitizer.clean(lazy), #"<img src="https://i.com/a.jpg?w=1200">"#)
+        XCTAssertEqual(HTMLSanitizer.clean(#"<img data-src="https://i.com/lazy.jpg" alt="L">"#), #"<img src="https://i.com/lazy.jpg" alt="L">"#)
+        // Image CDNs put commas inside the URL.
+        XCTAssertEqual(
+            HTMLSanitizer.bestCandidate(inSrcset: "https://c.com/w=400,q=80/a.jpg 400w, https://c.com/w=800,q=80/a.jpg 800w"),
+            "https://c.com/w=800,q=80/a.jpg"
+        )
+    }
 }
 
 final class APIKeyTests: XCTestCase {

@@ -67,14 +67,23 @@ final class ReaderExtractorTests: XCTestCase {
             "title": "A headline",
             "byline": "By <b>Someone</b>",
             "siteName": "",
+            "lang": "en-GB",
             "content": "<div><script>alert(1)</script>" + longParagraphs + "<iframe src=\"https://x\"></iframe></div>",
         ]))
         XCTAssertEqual(page.title, "A headline")
         XCTAssertEqual(page.byline, "By Someone")
         XCTAssertNil(page.siteName)
+        XCTAssertEqual(page.lang, "en-GB")
         XCTAssertFalse(page.bodyHTML.contains("script"))
         XCTAssertFalse(page.bodyHTML.contains("iframe"))
         XCTAssertTrue(page.bodyHTML.contains("<p>"))
+    }
+
+    func testLanguageTagMustLookLikeOne() {
+        XCTAssertEqual(ReaderExtractor.languageTag("ca"), "ca")
+        XCTAssertNil(ReaderExtractor.languageTag("x"))
+        XCTAssertNil(ReaderExtractor.languageTag(#"en" onload="x"#))
+        XCTAssertNil(ReaderExtractor.languageTag(nil))
     }
 
     func testRejectsATeaserAndNonResults() {

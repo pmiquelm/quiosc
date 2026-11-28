@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage(FilterSettings.todayMaxDaysKey) private var maxDays = FilterSettings.defaultMaxDays
     @AppStorage(FilterSettings.hideNewYorkerExtrasKey) private var hideNewYorkerExtras = true
     @AppStorage(FilterSettings.unreadOnlyKey) private var unreadOnly = false
+    @AppStorage(ReaderSettings.enabledKey) private var readerOn = false
 
     var body: some View {
         Form {
@@ -44,6 +45,14 @@ struct SettingsView: View {
                 Text("Today")
             } footer: {
                 Text("Muted words hide matching headlines everywhere, including each paper’s page. Saved stories always stay in Today.")
+            }
+
+            Section {
+                Toggle("Reader", isOn: $readerOn)
+            } header: {
+                Text("Reading")
+            } footer: {
+                Text("With Reader on, stories that open as a web page show just the article, typeset like Guardian and Ara stories, after the page loads with your login. A page with no article to show (a login form, a paywall) appears as it is. The Reader button at the top of a story turns the same switch on and off.")
             }
 
             ReadingOfflineSection()
