@@ -54,7 +54,7 @@ private struct PaperArticleList: View {
 
     init(publication: PublicationID, showHidden: Bool) {
         let raw = publication.rawValue
-        let sort = [SortDescriptor(\Article.publishedAt, order: .reverse), SortDescriptor(\Article.canonicalURL)]
+        let sort = Article.newestFirst
         if showHidden {
             _articles = Query(filter: #Predicate<Article> { $0.publicationRaw == raw }, sort: sort)
         } else {

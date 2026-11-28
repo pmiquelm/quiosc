@@ -3,10 +3,9 @@ import SwiftUI
 
 /// Saved rows, newest published first — the same order as the other lists.
 struct SavedView: View {
-    @Query(
-        filter: #Predicate<Article> { $0.isSaved == true },
-        sort: [SortDescriptor(\Article.publishedAt, order: .reverse), SortDescriptor(\Article.canonicalURL)]
-    )
+    private static let savedOnly: Predicate<Article> = #Predicate<Article> { $0.isSaved == true }
+
+    @Query(filter: SavedView.savedOnly, sort: Article.newestFirst)
     private var articles: [Article]
 
     var body: some View {
