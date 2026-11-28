@@ -45,9 +45,16 @@ final class LimitsController: ObservableObject {
         settings.featureEnabled && settings.shieldsLatched && !isPaused && pausesLeftToday > 0
     }
 
+    /// iOS 26 added `.approvedWithDataAccess`; both mean the shield can run.
+    var isAuthorized: Bool {
+        if authorization == .approved { return true }
+        if #available(iOS 26.0, *), authorization == .approvedWithDataAccess { return true }
+        return false
+    }
+
     /// Revocation in Settings clears the app's shields; tell the owner.
     var accessRevoked: Bool {
-        settings.featureEnabled && authorization != .approved
+        settings.featureEnabled && !isAuthorized
     }
 
     // MARK: Refresh from App Group
@@ -131,7 +138,7 @@ final class LimitsController: ObservableObject {
     // MARK: Feature on / off
 
     func turnOn() async {
-        guard authorization == .approved else {
+        guard isAuthorized else {
             errorMessage = "Allow Screen Time access first."
             return
         }
