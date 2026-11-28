@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 
 /// Tapping a row stays inside Quiosc. Guardian/Ara with a stored body open
 /// the native reader; everything else opens the publisher's own logged-in
@@ -28,6 +29,10 @@ struct ArticleDetailView: View {
             }
             .onAppear {
                 if !article.isRead { article.isRead = true }
+                // iOS may have purged Caches; forget a path whose file is gone.
+                if article.archivePath != nil, ArticleArchive.existingFile(for: article) == nil {
+                    article.archivePath = nil
+                }
             }
     }
 
@@ -39,10 +44,26 @@ struct ArticleDetailView: View {
             }
             .ignoresSafeArea(edges: .bottom)
         } else if let url = article.url {
-            PublisherWebView(url: url)
-                .ignoresSafeArea(edges: .bottom)
+            PublisherWebView(
+                url: url,
+                archiveFile: ArticleArchive.existingFile(for: article),
+                onLiveLoadFinished: archiveAfterVisit
+            )
+            .ignoresSafeArea(edges: .bottom)
         } else {
             ContentUnavailableView("This story has no link", systemImage: "link")
+        }
+    }
+
+    /// No archive yet: save this visit so the next open is instant and offline.
+    private func archiveAfterVisit(_ webView: WKWebView) {
+        guard PrefetchSettings.enabled, ArticleArchive.existingFile(for: article) == nil else { return }
+        let article = article
+        webView.createWebArchiveData { result in
+            guard case .success(let data) = result, !data.isEmpty else { return }
+            Task { @MainActor in
+                try? ArticleArchive.write(data, for: article)
+            }
         }
     }
 }

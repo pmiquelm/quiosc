@@ -20,6 +20,12 @@ struct ArticleRow: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
+                    if article.archivePath != nil {
+                        Image(systemName: "arrow.down.circle")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("On this phone")
+                    }
                     if article.isSaved {
                         Image(systemName: "bookmark.fill")
                             .font(.caption2)
@@ -52,6 +58,24 @@ struct ArticleRow: View {
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+extension View {
+    /// Swipe left on a row to save or unsave it without opening the story.
+    /// Same `isSaved` flag as the reader's bookmark button.
+    func saveSwipeAction(for article: Article) -> some View {
+        swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button {
+                withAnimation { article.isSaved.toggle() }
+            } label: {
+                Label(
+                    article.isSaved ? "Unsave" : "Save",
+                    systemImage: article.isSaved ? "bookmark.slash" : "bookmark"
+                )
+            }
+            .tint(article.isSaved ? .gray : .orange)
+        }
     }
 }
 
