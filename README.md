@@ -47,7 +47,7 @@ Enroll at <https://developer.apple.com/programs/enroll/> with the same Apple ID 
 At <https://developer.apple.com/account/resources/identifiers/list>:
 
 1. **+ → App Groups →** description `Quiosc`, identifier `group.com.miquelmir.quiosc`.
-2. **+ → App IDs → App**, four times, with these bundle IDs (Explicit). For each one, tick **App Groups** and **Family Controls** under Capabilities, then after saving, open it, click **Configure** next to App Groups and tick `group.com.miquelmir.quiosc`:
+2. **+ → App IDs → App**, four times, with these bundle IDs (Explicit). For each one, tick **App Groups** and **Family Controls (Development)** under Capabilities (not "Family Controls App and Website Usage": Quiosc doesn't read usage data), then after saving, open it, click **Configure** next to App Groups and tick `group.com.miquelmir.quiosc`:
 
    | Description | Bundle ID |
    |---|---|
@@ -58,7 +58,7 @@ At <https://developer.apple.com/account/resources/identifiers/list>:
 
 ### 3. Ask Apple for the Family Controls distribution entitlement
 
-Family Controls works in development builds without asking, but **TestFlight builds need Apple's approval.** Request it at <https://developer.apple.com/contact/request/family-controls-distribution>, once **for each of the four bundle IDs** above. Say it's a personal app that limits your own social media use. Approval can take days to weeks. You can do steps 4–6 meanwhile, but the TestFlight upload fails at signing until approval comes through.
+Family Controls works in development builds without asking, but **TestFlight builds need Apple's approval.** Request it at <https://developer.apple.com/contact/request/family-controls-distribution>, once **for each of the four bundle IDs** above. Say it's a personal app that limits your own social media use. Approval can take days to weeks. Once approved, check each App ID: if a **Family Controls (Distribution)** capability has appeared, tick it on all four. You can do steps 4–6 meanwhile, but the TestFlight upload fails at signing until approval comes through.
 
 ### 4. Create the app in App Store Connect
 
