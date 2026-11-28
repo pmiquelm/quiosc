@@ -1,0 +1,25 @@
+{
+  "status": "OK",
+  "section": "home",
+  "results": [
+    {
+      "section": "us",
+      "title": "Synthetic Top Story",
+      "abstract": "A synthetic abstract, a sentence long.",
+      "url": "https://www.nytimes.com/2026/11/02/us/synthetic-story.html",
+      "byline": "By A. Reporter",
+      "published_date": "2026-11-02T05:00:12-05:00",
+      "multimedia": [
+        { "url": "https://static01.nyt.com/images/small.jpg", "format": "Large Thumbnail", "width": 150 },
+        { "url": "https://static01.nyt.com/images/large.jpg", "format": "Super Jumbo", "width": 2048 }
+      ]
+    },
+    {
+      "section": "admin",
+      "title": "Item with no URL",
+      "abstract": "",
+      "url": "",
+      "multimedia": null
+    }
+  ]
+}

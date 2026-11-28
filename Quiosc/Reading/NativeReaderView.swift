@@ -1,0 +1,125 @@
+import SwiftUI
+import WebKit
+
+/// Renders a local HTML document built from a stored, sanitized body.
+/// JavaScript off, `baseURL: nil`, and the view never navigates itself:
+/// every link tap is handed to `onLink`, which opens the in-app web view.
+struct NativeReaderView: UIViewRepresentable {
+    let html: String
+    let onLink: (URL) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onLink: onLink)
+    }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        // Images only; no reason for this view to share the publisher cookie jar.
+        config.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = context.coordinator
+        view.isOpaque = false
+        view.backgroundColor = .systemBackground
+        view.loadHTMLString(html, baseURL: nil)
+        context.coordinator.loadedHTML = html
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.onLink = onLink
+        if context.coordinator.loadedHTML != html {
+            context.coordinator.loadedHTML = html
+            view.loadHTMLString(html, baseURL: nil)
+        }
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var onLink: (URL) -> Void
+        var loadedHTML = ""
+
+        init(onLink: @escaping (URL) -> Void) {
+            self.onLink = onLink
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        ) {
+            guard let url = navigationAction.request.url else {
+                decisionHandler(.cancel)
+                return
+            }
+            // The local document itself.
+            if url.absoluteString == "about:blank" {
+                decisionHandler(.allow)
+                return
+            }
+            decisionHandler(.cancel)
+            if navigationAction.navigationType == .linkActivated, url.scheme == "https" {
+                onLink(url)
+            }
+        }
+    }
+}
+
+/// Wraps a sanitized body in a typeset page. Only our own CSS; nothing from the source.
+enum NativeReaderPage {
+    static func html(for article: Article, bodyHTML: String) -> String {
+        let publication = article.publication
+        let footer: String
+        switch publication {
+        case .guardian:
+            footer = "Text from the Guardian Open Platform. <a href=\"\(escape(article.canonicalURL))\">Read on theguardian.com</a>"
+        case .ara:
+            footer = "Text from Ara’s RSS feed. <a href=\"\(escape(article.canonicalURL))\">Read on ara.cat</a>"
+        default:
+            footer = "<a href=\"\(escape(article.canonicalURL))\">Read on the publisher’s site</a>"
+        }
+        let lang = publication == .ara ? "ca" : "en"
+        let byline = article.byline.map { "<p class=\"byline\">\(escape($0))</p>" } ?? ""
+        let standfirst = article.standfirst.isEmpty ? "" : "<p class=\"standfirst\">\(escape(article.standfirst))</p>"
+
+        return """
+        <!doctype html>
+        <html lang="\(lang)">
+        <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+        :root { color-scheme: light dark; --fg: #1a1a1a; --muted: #666; --bg: #fbfaf7; --rule: #ddd; --link: #1a4fa3; }
+        @media (prefers-color-scheme: dark) { :root { --fg: #ececec; --muted: #9a9a9a; --bg: #111; --rule: #333; --link: #8fb3ff; } }
+        html { -webkit-text-size-adjust: 100%; }
+        body { margin: 0; padding: 20px 20px 48px; background: var(--bg); color: var(--fg);
+               font: 19px/1.55 "Iowan Old Style", Georgia, serif; }
+        .source { font: 600 13px -apple-system, sans-serif; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+        h1 { font-size: 28px; line-height: 1.2; margin: 0 0 12px; }
+        .standfirst { font-size: 20px; color: var(--muted); margin: 0 0 12px; }
+        .byline { font: 14px -apple-system, sans-serif; color: var(--muted); margin: 0 0 20px; }
+        h2 { font-size: 22px; margin: 28px 0 8px; }
+        img { max-width: 100%; height: auto; display: block; margin: 16px 0; border-radius: 4px; }
+        blockquote { margin: 20px 0; padding-left: 16px; border-left: 3px solid var(--rule); color: var(--muted); }
+        a { color: var(--link); }
+        footer { margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--rule); font: 14px -apple-system, sans-serif; color: var(--muted); }
+        </style>
+        </head>
+        <body>
+        <p class="source">\(escape(publication?.displayName ?? ""))\(article.section.map { " · " + escape($0) } ?? "")</p>
+        <h1>\(escape(article.title))</h1>
+        \(standfirst)
+        \(byline)
+        <article>\(bodyHTML)</article>
+        <footer>\(footer)</footer>
+        </body>
+        </html>
+        """
+    }
+
+    static func escape(_ s: String) -> String {
+        s.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+    }
+}

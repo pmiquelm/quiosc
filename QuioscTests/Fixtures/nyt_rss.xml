@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/" version="2.0">
+  <channel>
+    <title>Synthetic NYT fixture</title>
+    <item>
+      <title>Synthetic Times Headline</title>
+      <link>https://www.nytimes.com/2026/11/02/us/synthetic-story.html</link>
+      <guid isPermaLink="true">https://www.nytimes.com/2026/11/02/us/synthetic-story.html</guid>
+      <description>A plain one-line summary used only for tests.</description>
+      <dc:creator>A. Reporter</dc:creator>
+      <pubDate>Mon, 02 Nov 2026 20:00:28 +0000</pubDate>
+      <category domain="http://www.nytimes.com/namespaces/keywords/des">Elections</category>
+      <media:content height="1050" medium="image" url="https://static01.nyt.com/images/synthetic.jpg" width="1050"/>
+    </item>
+  </channel>
+</rss>

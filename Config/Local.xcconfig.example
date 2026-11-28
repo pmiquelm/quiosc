@@ -1,0 +1,2 @@
+// Copy to Config/Local.xcconfig (gitignored) on the Mac that signs, and fill in your paid team ID.
+DEVELOPMENT_TEAM =

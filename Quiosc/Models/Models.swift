@@ -1,0 +1,102 @@
+import Foundation
+import SwiftData
+
+/// v1 is one VersionedSchema. Before the owner depends on the store, deleting
+/// it is allowed; after that, add a new schema version.
+enum QuioscSchemaV1: VersionedSchema {
+    static let versionIdentifier = Schema.Version(1, 0, 0)
+    static var models: [any PersistentModel.Type] { [Article.self, FeedSource.self] }
+
+    @Model
+    final class Article {
+        @Attribute(.unique) var canonicalURL: String
+        var publicationRaw: String
+        var title: String
+        var standfirst: String
+        var publishedAt: Date
+        var section: String?
+        var byline: String?
+        var thumbnailURL: String?
+        /// Sanitized Guardian Open Platform `body` HTML. Nil for RSS and for every other paper. Never `bodyText`.
+        var guardianBodyHTML: String?
+        /// Sanitized HTML from Ara’s RSS description. Nil for every other paper.
+        var araBodyHTML: String?
+        /// Relative path of a web archive for a paywalled page. Nil until prefetch exists.
+        var archivePath: String?
+        var isRead: Bool
+        var isSaved: Bool
+        /// New Yorker hide list (podcasts, cartoons, humor, ...). Hidden from Today;
+        /// the New Yorker paper view can show them with a toggle.
+        var isHiddenByDefault: Bool
+        var fetchedAt: Date
+        var sourceID: String
+
+        init(draft: ArticleDraft, sourceID: String, fetchedAt: Date) {
+            canonicalURL = draft.canonicalURL.absoluteString
+            publicationRaw = draft.publication.rawValue
+            title = draft.title
+            standfirst = draft.standfirst
+            publishedAt = draft.publishedAt
+            section = draft.section
+            byline = draft.byline
+            thumbnailURL = draft.thumbnailURL?.absoluteString
+            guardianBodyHTML = draft.guardianBodyHTML
+            araBodyHTML = draft.araBodyHTML
+            archivePath = nil
+            isRead = false
+            isSaved = false
+            isHiddenByDefault = draft.isHiddenByDefault
+            self.fetchedAt = fetchedAt
+            self.sourceID = sourceID
+        }
+    }
+
+    @Model
+    final class FeedSource {
+        @Attribute(.unique) var url: String
+        var publicationRaw: String
+        var sectionName: String
+        /// Section chip shown on rows from this feed. Nil for front-page feeds.
+        var chip: String?
+        var enabled: Bool
+        var sortOrder: Int
+        var lastSuccessAt: Date?
+        var lastError: String?
+
+        init(url: String, publicationRaw: String, sectionName: String, chip: String?, enabled: Bool, sortOrder: Int) {
+            self.url = url
+            self.publicationRaw = publicationRaw
+            self.sectionName = sectionName
+            self.chip = chip
+            self.enabled = enabled
+            self.sortOrder = sortOrder
+        }
+    }
+}
+
+typealias Article = QuioscSchemaV1.Article
+typealias FeedSource = QuioscSchemaV1.FeedSource
+
+extension Article {
+    var publication: PublicationID? { PublicationID(rawValue: publicationRaw) }
+    var url: URL? { URL(string: canonicalURL) }
+
+    /// The stored body the native reader may show: Guardian API or Ara RSS only.
+    var nativeBodyHTML: String? {
+        if let g = guardianBodyHTML, HTMLSanitizer.hasReadableText(g) { return g }
+        if let a = araBodyHTML, HTMLSanitizer.hasReadableText(a) { return a }
+        return nil
+    }
+}
+
+extension FeedSource {
+    var publication: PublicationID? { PublicationID(rawValue: publicationRaw) }
+}
+
+enum QuioscStore {
+    static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
+        let schema = Schema(versionedSchema: QuioscSchemaV1.self)
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)
+        return try ModelContainer(for: schema, configurations: [config])
+    }
+}

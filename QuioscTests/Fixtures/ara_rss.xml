@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/" version="2.0">
+  <channel>
+    <title>Synthetic Ara fixture</title>
+    <language>es</language>
+    <item>
+      <title><![CDATA[Un titular sintètic]]></title>
+      <link><![CDATA[https://www.ara.cat/internacional/titular-sintetic_1_0000001.html]]></link>
+      <description><![CDATA[<p><img src="https://static1.ara.cat/clip/sintetic.jpg" alt="Foto sintètica" onerror="alert(1)"></p><p>Primer paràgraf sintètic. Segona frase.</p><script>alert('x')</script><iframe src="https://example.com/embed"></iframe><p><a href="http://insecure.example/">enllaç</a> i <a href="https://www.ara.cat/altres">un altre</a>.</p>]]></description>
+      <dc:creator><![CDATA[Redacció]]></dc:creator>
+      <guid isPermaLink="true"><![CDATA[https://www.ara.cat/internacional/titular-sintetic_1_0000001.html]]></guid>
+      <pubDate>Mon, 02 Nov 2026 18:00:00 +0100</pubDate>
+      <media:content url="https://static1.ara.cat/clip/sintetic.jpg" type="image/jpeg" width="1200"/>
+      <media:thumbnail url="https://static1.ara.cat/clip/sintetic-thumb.jpg"/>
+      <subtitle><![CDATA[Subtítol sintètic de prova]]></subtitle>
+    </item>
+    <item>
+      <title><![CDATA[Un segon titular sintètic]]></title>
+      <link><![CDATA[https://www.ara.cat/politica/segon-sintetic_1_0000002.html]]></link>
+      <description><![CDATA[<p>Només una frase de prova. I una altra després.</p>]]></description>
+      <guid isPermaLink="true"><![CDATA[https://www.ara.cat/politica/segon-sintetic_1_0000002.html]]></guid>
+      <pubDate>Mon, 02 Nov 2026 17:00:00 +0100</pubDate>
+      <subtitle><![CDATA[]]></subtitle>
+    </item>
+  </channel>
+</rss>

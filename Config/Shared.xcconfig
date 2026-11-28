@@ -1,0 +1,19 @@
+// Shared build settings for every Quiosc target.
+//
+// The keys are set to empty BEFORE the optional include, so a missing
+// Secrets.xcconfig cannot leave the literal $(GUARDIAN_API_KEY) in the plist.
+GUARDIAN_API_KEY=
+NYT_API_KEY=
+#include? "Secrets.xcconfig"
+
+// DEVELOPMENT_TEAM lives in the gitignored Local.xcconfig on the Mac that signs.
+DEVELOPMENT_TEAM=
+#include? "Local.xcconfig"
+
+MARKETING_VERSION = 1.0
+CURRENT_PROJECT_VERSION = 1
+
+// All four targets must share one deployment target, or a shield extension
+// can silently never run.
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+SWIFT_VERSION = 5.0
