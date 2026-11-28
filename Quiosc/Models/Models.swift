@@ -78,6 +78,13 @@ typealias Article = QuioscSchemaV1.Article
 typealias FeedSource = QuioscSchemaV1.FeedSource
 
 extension Article {
+    /// List order everywhere: newest published first, tie-break on URL.
+    /// Explicitly typed so `@Query` call sites stay cheap to type-check.
+    static let newestFirst: [SortDescriptor<Article>] = [
+        SortDescriptor(\Article.publishedAt, order: .reverse),
+        SortDescriptor(\Article.canonicalURL),
+    ]
+
     var publication: PublicationID? { PublicationID(rawValue: publicationRaw) }
     var url: URL? { URL(string: canonicalURL) }
 

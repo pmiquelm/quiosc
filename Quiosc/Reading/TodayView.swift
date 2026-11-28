@@ -7,13 +7,13 @@ struct TodayView: View {
     @EnvironmentObject private var coordinator: RefreshCoordinator
     @EnvironmentObject private var limits: LimitsController
 
-    @Query(
-        filter: #Predicate<Article> { $0.isHiddenByDefault == false },
-        sort: [SortDescriptor(\Article.publishedAt, order: .reverse), SortDescriptor(\Article.canonicalURL)]
-    )
+    private static let shownByDefault: Predicate<Article> = #Predicate<Article> { $0.isHiddenByDefault == false }
+    private static let failing: Predicate<FeedSource> = #Predicate<FeedSource> { $0.enabled == true && $0.lastError != nil }
+
+    @Query(filter: TodayView.shownByDefault, sort: Article.newestFirst)
     private var articles: [Article]
 
-    @Query(filter: #Predicate<FeedSource> { $0.enabled == true && $0.lastError != nil })
+    @Query(filter: TodayView.failing)
     private var failingFeeds: [FeedSource]
 
     @State private var unreadOnly = false
