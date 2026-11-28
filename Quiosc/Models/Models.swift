@@ -30,6 +30,11 @@ enum QuioscSchemaV1: VersionedSchema {
         var isHiddenByDefault: Bool
         var fetchedAt: Date
         var sourceID: String
+        /// Resume mid-story, native reader: index of the paragraph at the top of the screen.
+        /// Optional so an existing store migrates without a new schema version.
+        var readingParagraph: Int?
+        /// Resume mid-story, web page or web archive: how far down, 0 to 1.
+        var readingFraction: Double?
 
         init(draft: ArticleDraft, sourceID: String, fetchedAt: Date) {
             canonicalURL = draft.canonicalURL.absoluteString

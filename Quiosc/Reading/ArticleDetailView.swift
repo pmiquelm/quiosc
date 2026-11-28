@@ -8,6 +8,15 @@ struct ArticleDetailView: View {
     @Bindable var article: Article
     @State private var linkURL: URL?
     @State private var showReader = false
+    /// Read once, so saving the place while scrolling does not redraw this view.
+    @State private var startParagraph: Int?
+    @State private var startFraction: Double?
+
+    init(article: Article) {
+        _article = Bindable(article)
+        _startParagraph = State(initialValue: article.readingParagraph)
+        _startFraction = State(initialValue: article.readingFraction)
+    }
 
     var body: some View {
         content
@@ -56,7 +65,11 @@ struct ArticleDetailView: View {
     @ViewBuilder
     private var content: some View {
         if let bodyHTML = article.nativeBodyHTML {
-            NativeReaderView(html: NativeReaderPage.html(for: article, bodyHTML: bodyHTML)) { url in
+            NativeReaderView(
+                html: NativeReaderPage.html(for: article, bodyHTML: bodyHTML),
+                startParagraph: startParagraph,
+                onParagraph: { [article] in article.readingParagraph = $0 }
+            ) { url in
                 linkURL = url
             }
             .ignoresSafeArea(edges: .bottom)
@@ -64,7 +77,9 @@ struct ArticleDetailView: View {
             PublisherWebView(
                 url: url,
                 archiveFile: ArticleArchive.existingFile(for: article),
-                onLeaveLivePage: archiveOnLeave
+                onLeaveLivePage: archiveOnLeave,
+                startFraction: startFraction,
+                onScrollFraction: { [article] in article.readingFraction = $0 }
             )
             .ignoresSafeArea(edges: .bottom)
         } else {

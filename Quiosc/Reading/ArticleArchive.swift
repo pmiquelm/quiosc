@@ -58,9 +58,10 @@ enum PrefetchSettings {
     }
 
     /// Bumped when old archives must be thrown away. v2: build 4's archives
-    /// were taken before the cookie banner was answered.
+    /// were taken before the cookie banner was answered. v3: archives saved
+    /// before the ad blocker still carry ads.
     static let archiveVersionKey = "prefetch.archiveVersion"
-    static let archiveVersion = 2
+    static let archiveVersion = 3
 }
 
 /// On-disk web archives of logged-in publisher pages. The bytes live in
@@ -258,7 +259,7 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
 
     private func archive(_ article: Article) async -> Bool {
         guard let url = article.url else { return false }
-        let view = loader()
+        let view = await loader()
         guard await load(url, in: view) else { return false }
         try? await Task.sleep(for: Self.settleDelay)
 
@@ -278,9 +279,10 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         }
     }
 
-    private func loader() -> WKWebView {
+    private func loader() async -> WKWebView {
         if let webView { return webView }
         let config = WKWebViewConfiguration()
+        await ContentBlocker.install(in: config.userContentController) // saved copies are ad-free too
         config.websiteDataStore = .default() // the reader's cookie jar, so the login is sent
         config.mediaTypesRequiringUserActionForPlayback = .all // a hidden view must never play sound
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)

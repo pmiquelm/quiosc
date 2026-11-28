@@ -18,6 +18,8 @@ The code compiles with Xcode 26.6 on GitHub Actions, and all 44 unit tests pass.
 | PR 6: Device Activity Monitor, debug shield | yes | compiles; needs the phone |
 | PR 7: shield copy, handoff notification, pause | yes | compiles; needs the phone |
 | PR 8 (first half): swipe right on a row to save/unsave | yes | not yet built |
+| PR 8 (second half): resume mid-story (paragraph for typeset stories, scroll fraction for web pages) | yes | not yet built |
+| Ad blocking in the in-app web view and prefetched copies | yes | not yet built |
 | PRs 8–10, rest | not started | — |
 
 ## How building works
