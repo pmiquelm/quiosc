@@ -141,6 +141,6 @@ If Screen Time access stays "Not asked yet" after you tap Allow, the Family Cont
 
 ## Not done yet
 
-- Prefetch does not yet detect a paywall interstitial (saved while logged out); log in to each paper once before relying on the offline copy. No "Not on this phone yet" offline row state.
+- Prefetch does not yet detect a paywall interstitial (saved while logged out); a paper is prefetched only after the owner has opened one of its stories live (login and cookie banner answered), and archives are taken when leaving a page, not when it first loads. No "Not on this phone yet" offline row state.
 - PRs 8–10: resuming mid-story, the overnight cache, three stories on the shield.
 - A real app icon (`AppIcon.png` is a placeholder serif Q, there so App Store uploads validate).
