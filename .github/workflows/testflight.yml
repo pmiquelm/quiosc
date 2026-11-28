@@ -92,10 +92,13 @@ jobs:
         if: always()
         run: rm -rf "$RUNNER_TEMP/asc"
 
+      # Only on failure, and kept briefly: the repo is public, so anyone signed in to GitHub can
+      # download artifacts, and GitHub's secret masking covers the console, not files.
       - name: Upload logs
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: testflight-logs
           path: build/*.log
+          retention-days: 3
           if-no-files-found: ignore
