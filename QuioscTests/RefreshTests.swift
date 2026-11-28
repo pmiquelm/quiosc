@@ -119,6 +119,27 @@ final class RefreshTests: XCTestCase {
         XCTAssertTrue(a.hasPrefix("archives/") && a.hasSuffix(".webarchive"))
     }
 
+    func testSiteKeyIgnoresWWW() {
+        XCTAssertEqual(PrefetchSettings.siteKey(URL(string: "https://www.NYTimes.com/2026/x.html")!), "nytimes.com")
+        XCTAssertEqual(PrefetchSettings.siteKey(URL(string: "https://nytimes.com/y")!), "nytimes.com")
+        XCTAssertEqual(PrefetchSettings.siteKey(URL(string: "https://www.economist.com/z")!), "economist.com")
+    }
+
+    func testAraExcerptOpensTheWebPageAndFullTextStaysNative() {
+        let excerpt = Article(
+            draft: makeDraft("https://www.ara.cat/a", publication: .ara, araBody: "<p>Només el primer paràgraf.</p>"),
+            sourceID: "s", fetchedAt: Date()
+        )
+        XCTAssertNil(excerpt.nativeBodyHTML)
+
+        let paragraph = "<p>" + String(repeating: "Text sencer de l'article. ", count: 80) + "</p>"
+        let full = Article(
+            draft: makeDraft("https://www.ara.cat/b", publication: .ara, araBody: paragraph),
+            sourceID: "s", fetchedAt: Date()
+        )
+        XCTAssertEqual(full.nativeBodyHTML, paragraph)
+    }
+
     func testGuardianSectionIDsSkipInternational() throws {
         try FeedCatalog.seed(into: container.mainContext)
         let feeds = try container.mainContext.fetch(FetchDescriptor<FeedSource>())

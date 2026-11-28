@@ -7,6 +7,7 @@ import WebKit
 struct ArticleDetailView: View {
     @Bindable var article: Article
     @State private var linkURL: URL?
+    @State private var showReader = false
 
     var body: some View {
         content
@@ -14,12 +15,28 @@ struct ArticleDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
             .toolbar {
+                // Web stories only: Guardian and full Ara text are already clean.
+                if article.url != nil, article.nativeBodyHTML == nil {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            showReader = true
+                        } label: {
+                            Label("Reader", systemImage: "doc.plaintext")
+                        }
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         article.isSaved.toggle()
                     } label: {
                         Label(article.isSaved ? "Unsave" : "Save", systemImage: article.isSaved ? "bookmark.fill" : "bookmark")
                     }
+                }
+            }
+            .sheet(isPresented: $showReader) {
+                if let url = article.url {
+                    SafariSheet(url: url, reader: true)
+                        .ignoresSafeArea()
                 }
             }
             .navigationDestination(item: $linkURL) { url in
@@ -63,8 +80,12 @@ struct ArticleDetailView: View {
             // Static, not @EnvironmentObject: this runs as the view is torn down.
             ArchivePrefetcher.current?.siteWasOpened(url)
         }
+        // Only if the story itself is still on screen, not a link followed from it.
         guard PrefetchSettings.enabled,
-              webView.url.flatMap(PrefetchSettings.siteKey) == article.url.flatMap(PrefetchSettings.siteKey)
+              let shown = webView.url.map(canonicalArticleURL),
+              let story = article.url,
+              PrefetchSettings.siteKey(shown) == PrefetchSettings.siteKey(story),
+              shown.path == story.path
         else { return }
         let article = article
         webView.createWebArchiveData { result in

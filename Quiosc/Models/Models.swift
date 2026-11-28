@@ -88,10 +88,16 @@ extension Article {
     var publication: PublicationID? { PublicationID(rawValue: publicationRaw) }
     var url: URL? { URL(string: canonicalURL) }
 
-    /// The stored body the native reader may show: Guardian API or Ara RSS only.
+    /// Ara's feed carries the whole article for some stories and only the
+    /// opening paragraphs for others. Below this much text it is an excerpt,
+    /// and the story opens as ara.cat's own page instead.
+    static let araFullTextMinimum = 1500
+
+    /// The stored body the native reader may show: Guardian API, or Ara RSS
+    /// when it is the whole article.
     var nativeBodyHTML: String? {
         if let g = guardianBodyHTML, HTMLSanitizer.hasReadableText(g) { return g }
-        if let a = araBodyHTML, HTMLSanitizer.hasReadableText(a) { return a }
+        if let a = araBodyHTML, HTMLText.plainText(fromHTML: a).count >= Self.araFullTextMinimum { return a }
         return nil
     }
 }
