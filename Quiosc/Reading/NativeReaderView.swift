@@ -153,17 +153,19 @@ enum NativeReaderPage {
         )
     }
 
-    /// PROTOTYPE: a Reader view of the page open in the in-app web view.
-    static func html(for article: Article, extracted page: ReaderExtractor.Page) -> String {
-        let publication = article.publication
+    /// PROTOTYPE: the Reader view of the page open in the in-app web view.
+    /// `article` is the story the screen was opened for, if any; it only
+    /// fills in what the page itself did not give.
+    static func html(for page: ReaderExtractor.Page, article: Article?) -> String {
+        let publication = article?.publication
         return document(
-            lang: publication == .ara ? "ca" : "en",
-            source: page.siteName ?? publication?.displayName ?? "",
-            title: page.title.isEmpty ? article.title : page.title,
+            lang: page.lang ?? (publication == .ara ? "ca" : "en"),
+            source: page.siteName ?? publication?.displayName ?? page.url?.host() ?? "",
+            title: page.title.isEmpty ? (article?.title ?? "") : page.title,
             standfirst: "",
             byline: page.byline,
             bodyHTML: page.bodyHTML,
-            footer: "Reader view of the page you have open. Nothing is saved. <a href=\"\(escape(article.canonicalURL))\">Back to the page</a>"
+            footer: "Reader view of the page that is open. Nothing is saved. Turn Reader off at the top to see the site itself."
         )
     }
 
@@ -196,9 +198,24 @@ enum NativeReaderPage {
         h1 { font-size: 28px; line-height: 1.2; margin: 0 0 12px; }
         .standfirst { font-size: 20px; color: var(--muted); margin: 0 0 12px; }
         .byline { font: 14px -apple-system, sans-serif; color: var(--muted); margin: 0 0 20px; }
-        h2 { font-size: 22px; margin: 28px 0 8px; }
-        img { max-width: 100%; height: auto; display: block; margin: 16px 0; border-radius: 4px; }
+        article h2, article h3, article h4 { font-family: -apple-system, sans-serif; line-height: 1.25; margin: 32px 0 8px; }
+        article h2 { font-size: 21px; font-weight: 700; }
+        article h3 { font-size: 18px; font-weight: 700; }
+        article h4 { font-size: 15px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); }
+        p { margin: 0 0 16px; }
+        img { max-width: 100%; height: auto; display: block; margin: 0 auto; border-radius: 4px; }
+        p > img, li > img { margin: 16px auto; }
+        figure { margin: 24px 0; }
+        figure img + img { margin-top: 8px; }
+        figcaption { margin-top: 8px; font: 14px/1.4 -apple-system, sans-serif; color: var(--muted); }
+        figcaption p { margin: 0; }
+        figcaption small, figure small { display: block; margin-top: 2px; font-size: 12px; letter-spacing: .02em; }
         blockquote { margin: 20px 0; padding-left: 16px; border-left: 3px solid var(--rule); color: var(--muted); }
+        blockquote p:last-child { margin-bottom: 0; }
+        ul, ol { padding-left: 24px; margin: 0 0 16px; }
+        li { margin: 0 0 6px; }
+        hr { border: 0; border-top: 1px solid var(--rule); margin: 28px 25%; }
+        sub, sup { line-height: 0; }
         a { color: var(--link); }
         footer { margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--rule); font: 14px -apple-system, sans-serif; color: var(--muted); }
         </style>
