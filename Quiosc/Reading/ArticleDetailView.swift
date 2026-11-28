@@ -4,7 +4,7 @@ import WebKit
 /// Tapping a row stays inside Quiosc. Guardian/Ara with a stored body open
 /// the native reader; everything else opens the publisher's own logged-in
 /// page in the in-app web view, shown as a Reader view when Reader is on.
-/// There is no Safari-app path.
+/// The only way out is the "Open in the paper’s app" button.
 struct ArticleDetailView: View {
     @Bindable var article: Article
     @State private var linkURL: URL?
@@ -24,7 +24,12 @@ struct ArticleDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
             .toolbar {
-                // Web stories get the Reader button from ReadableWebView.
+                // Web stories get this button, and Reader, from ReadableWebView.
+                if article.nativeBodyHTML != nil, let url = article.url {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        OpenOutsideButton(url: url)
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         article.isSaved.toggle()

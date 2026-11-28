@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import WebKit
 
 /// A web story with the app-wide Reader switch (`ReaderSettings`).
@@ -84,6 +85,10 @@ struct ReadableWebView: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                // The page that is open, which may be a link followed from the story.
+                OpenOutsideButton(url: handle.webView?.url ?? url)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     readerOn.toggle()
@@ -174,6 +179,36 @@ struct ReadableWebView: View {
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(3))
             withAnimation { showNoReader = false }
+        }
+    }
+}
+
+/// Owner request 2026-11-28: leave Quiosc for the publisher's own app, or
+/// its website in Safari when that app is not installed. Only on this tap.
+struct OpenOutsideButton: View {
+    /// Read when tapped, so a web view that moved on gives its current page.
+    let url: () -> URL?
+
+    init(url: @autoclosure @escaping () -> URL?) {
+        self.url = url
+    }
+
+    var body: some View {
+        Button {
+            if let target = url() { OpenOutside.open(target) }
+        } label: {
+            Label("Open in the paper’s app", systemImage: "arrow.up.forward.app")
+        }
+    }
+}
+
+@MainActor
+enum OpenOutside {
+    /// The publisher's app through its universal link first; if no app
+    /// claims the link, the same page in Safari.
+    static func open(_ url: URL) {
+        UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { opened in
+            if !opened { UIApplication.shared.open(url) }
         }
     }
 }
