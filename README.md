@@ -29,7 +29,7 @@ There are two workflows in `.github/workflows/`. You can see both under the repo
 | **CI** (`ci.yml`) | Automatically, on every push to `main` and every pull request | Generates the Xcode project from `project.yml`, builds it for the iOS Simulator (unsigned), runs the tests | Nothing |
 | **TestFlight** (`testflight.yml`) | When you press **Run workflow**, or push a tag like `v1.0-2` | Builds a release, signs it with your Apple account, uploads it to TestFlight | The one-time setup below |
 
-Both run on GitHub's `macos-26` machines and pick the newest Xcode there (26.6 as of 2026-11-28; the shield's "Read Quiosc" button needs the iOS 26.5 SDK or newer). There is no `.xcodeproj` in the repo: [XcodeGen](https://github.com/yonaskolb/XcodeGen) generates one from `project.yml` on each run. To add or remove a Swift file, add or remove it in the right folder; nothing else needs editing.
+Both run on GitHub's `xcode-27` machines (macOS 27 with Xcode 27; App Store Connect requires the iOS 27 SDK from April 2027) and pick the newest Xcode there (Xcode 26.x is not enough: the shield's "Read Quiosc" button needs the iOS 26.5 SDK or newer). There is no `.xcodeproj` in the repo: [XcodeGen](https://github.com/yonaskolb/XcodeGen) generates one from `project.yml` on each run. To add or remove a Swift file, add or remove it in the right folder; nothing else needs editing.
 
 **Reading a failed build:** Actions → the red run → the red step shows the compiler errors. The full log is attached at the bottom of the run page as `ci-logs` (or `testflight-logs`).
 
