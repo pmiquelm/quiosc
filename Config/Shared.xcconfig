@@ -6,7 +6,7 @@ GUARDIAN_API_KEY=
 NYT_API_KEY=
 #include? "Secrets.xcconfig"
 
-// DEVELOPMENT_TEAM lives in the gitignored Local.xcconfig on the Mac that signs.
+// DEVELOPMENT_TEAM comes from the gitignored Local.xcconfig, which CI writes from the APPLE_TEAM_ID secret.
 DEVELOPMENT_TEAM=
 #include? "Local.xcconfig"
 

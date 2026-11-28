@@ -1,82 +1,133 @@
 # Quiosc
 
-A personal newsstand (The Economist, The New Yorker, NYT, The Guardian, Ara) plus a shield on social apps you pick. One iPhone, installed from Xcode, not for the App Store. The full spec is in [DESIGN.md](DESIGN.md).
+A personal newsstand (The Economist, The New Yorker, NYT, The Guardian, Ara) plus a shield on social apps you pick. One iPhone, installed through TestFlight, not for the App Store. The full spec is in [DESIGN.md](DESIGN.md).
 
-## Status (2026-11-02)
+**You don't need a Mac with Xcode.** Everything is built on GitHub's Macs by GitHub Actions: every push is compiled and tested, and one button signs the app and sends it to TestFlight. All you need is a web browser, this repo, a paid Apple Developer account and the iPhone.
 
-**This code has never been compiled.** It was written on a 2016 MacBook Pro running macOS 12, which cannot run any Xcode that builds for iOS 26. Expect a round of compiler fixes on the first build.
+## Status (2026-11-28)
+
+The code compiles with Xcode 26.6 on GitHub Actions, and all 44 unit tests pass. Nothing has run on the phone yet.
 
 | Part | Code written | Verified |
 |---|---|---|
-| PR 1: skeleton, App Group, `quiosc://today`, models, four tabs | yes | no |
-| PR 2: RSS parser, catalog, refresh, dedupe, prune, tests | yes | feeds re-fetched 2026-11-02; Swift not built |
-| PR 3: Guardian and NYT key adapters | yes | no |
-| PR 4: reading UI (native reader, in-app web view, Safari fallback) | yes, without web-archive prefetch | no |
-| PR 5: authorization, picker, settings | yes | needs the physical phone |
-| PR 6: Device Activity Monitor, debug shield | yes | needs the physical phone |
-| PR 7: shield copy, handoff notification, pause | yes | needs the physical phone |
+| PR 1: skeleton, App Group, `quiosc://today`, models, four tabs | yes | compiles; tests pass |
+| PR 2: RSS parser, catalog, refresh, dedupe, prune, tests | yes | compiles; tests pass |
+| PR 3: Guardian and NYT key adapters | yes | compiles; tests pass |
+| PR 4: reading UI (native reader, in-app web view, Safari fallback) | yes, without web-archive prefetch | compiles; not yet seen on a screen |
+| PR 5: authorization, picker, settings | yes | compiles; needs the phone |
+| PR 6: Device Activity Monitor, debug shield | yes | compiles; needs the phone |
+| PR 7: shield copy, handoff notification, pause | yes | compiles; needs the phone |
 | PRs 8–10, offline prefetch | not started | — |
 
-## What you need
+## How building works
 
-- A Mac on **macOS Tahoe 26.2 or newer** (Apple Silicon recommended).
-- **Xcode 26.6 or newer.** Your iPhone runs iOS 26.6, and the shield's "Read Quiosc" button (`openParentalControlsApp`) needs the iOS 26.5 SDK.
-- A paid Apple Developer Program team. A free team cannot use Family Controls.
-- [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`.
+There are two workflows in `.github/workflows/`. You can see both under the repo's **Actions** tab.
 
-## First build
+| Workflow | Runs when | What it does | Needs |
+|---|---|---|---|
+| **CI** (`ci.yml`) | Automatically, on every push to `main` and every pull request | Generates the Xcode project from `project.yml`, builds it for the iOS Simulator (unsigned), runs the tests | Nothing |
+| **TestFlight** (`testflight.yml`) | When you press **Run workflow**, or push a tag like `v1.0-2` | Builds a release, signs it with your Apple account, uploads it to TestFlight | The one-time setup below |
 
-```sh
-cd Quiosc
-cp Config/Local.xcconfig.example Config/Local.xcconfig      # put your DEVELOPMENT_TEAM in it
-cp Config/Secrets.xcconfig.example Config/Secrets.xcconfig  # optional; empty keys = RSS only
-xcodegen generate
-open Quiosc.xcodeproj
-```
+Both run on GitHub's `macos-26` machines and pick the newest Xcode there (26.6 as of 2026-11-28; the shield's "Read Quiosc" button needs the iOS 26.5 SDK or newer). There is no `.xcodeproj` in the repo: [XcodeGen](https://github.com/yonaskolb/XcodeGen) generates one from `project.yml` on each run. To add or remove a Swift file, add or remove it in the right folder; nothing else needs editing.
 
-Then in Xcode:
+**Reading a failed build:** Actions → the red run → the red step shows the compiler errors. The full log is attached at the bottom of the run page as `ci-logs` (or `testflight-logs`).
 
-1. For each of the four targets, open Signing & Capabilities and check that the team is set, **Family Controls** and **App Groups** (`group.com.miquelmir.quiosc`) are present, and signing is Automatic.
-2. Run the `Quiosc` scheme on the Simulator: the four tabs should show, and Today should fill from RSS.
-3. Run the tests (⌘U).
-4. Install on the iPhone (Developer Mode on). Use the reader for a few days before turning the shield on (see Rollout in DESIGN.md).
-5. Shield test: Limits → Allow Screen Time access → Choose apps → **Force shield now** → open a picked app. You should see "Time for the paper" and get the notification.
+**Cost:** this is a private repo, and GitHub counts Mac minutes ×10 against the free 2,000 minutes a month. A CI run takes about 2 minutes and a TestFlight run about 5, so that's roughly 100 CI builds a month. Making the repo public would make them free.
 
-If Screen Time access stays "Not asked yet" after you tap Allow, the Family Controls entitlement is missing from the signed build.
+## Getting it on your iPhone: one-time setup
 
-## Building on GitHub Actions
+Do these in order. Steps 1–2 involve waiting on Apple, so start them early.
 
-`.github/workflows/ci.yml` builds the app and runs the tests on a GitHub macOS runner (newest Xcode on the `macos-26` image, Simulator, unsigned) on every push to `main` and every pull request. No Mac or Apple account needed. The full log is attached to each run as the `ci-logs` artifact.
+### 1. Join the Apple Developer Program
 
-## TestFlight from GitHub Actions
+Enroll at <https://developer.apple.com/programs/enroll/> with the same Apple ID your iPhone uses (99 €/year). A free account can't use Family Controls, which the shield needs. Enrollment can take a day or two to be approved.
 
-`.github/workflows/testflight.yml` archives, signs, and uploads to TestFlight. Run it from **Actions → TestFlight → Run workflow**, or push a tag like `v1.0-2`. Each upload's build number is the workflow run number. Signing is automatic: Xcode creates the certificates and profiles through an App Store Connect API key, so there is nothing to export from a Mac.
+### 2. Register the identifiers
 
-One-time setup once the paid Developer Program membership is active:
+At <https://developer.apple.com/account/resources/identifiers/list>:
 
-1. **Request the Family Controls distribution entitlement.** Development builds can use Family Controls freely, but TestFlight and App Store builds need Apple's approval. Request it at <https://developer.apple.com/contact/request/family-controls-distribution> for **each** bundle ID: `com.miquelmir.quiosc`, `.monitor`, `.shield-config`, `.shield-action`. Until it is granted, the upload fails at signing.
-2. **Register the identifiers** (Certificates, Identifiers & Profiles):
-   - App Group `group.com.miquelmir.quiosc`.
-   - The four App IDs above, each with **App Groups** (that group) and **Family Controls** enabled.
-3. **Create the app in App Store Connect** (My Apps → +): iOS, bundle ID `com.miquelmir.quiosc`, any unique name (e.g. "Quiosc Personal"), SKU `quiosc`.
-4. **Create an API key**: App Store Connect → Users and Access → Integrations → App Store Connect API → Team Keys → +, role **Admin** (automatic signing needs to create certificates). Download the `.p8` (only possible once). Note the Key ID and the Issuer ID.
-5. **Add repository secrets** (GitHub → Settings → Secrets and variables → Actions):
+1. **+ → App Groups →** description `Quiosc`, identifier `group.com.miquelmir.quiosc`.
+2. **+ → App IDs → App**, four times, with these bundle IDs (Explicit). For each one, tick **App Groups** and **Family Controls** under Capabilities, then after saving, open it, click **Configure** next to App Groups and tick `group.com.miquelmir.quiosc`:
 
-   | Secret | Value |
+   | Description | Bundle ID |
    |---|---|
-   | `APPLE_TEAM_ID` | 10-character Team ID (Membership details) |
-   | `ASC_KEY_ID` | API key ID |
-   | `ASC_ISSUER_ID` | Issuer ID |
-   | `ASC_KEY_P8` | Entire contents of the `.p8` file, including the BEGIN/END lines |
-   | `GUARDIAN_API_KEY`, `NYT_API_KEY` | Optional; empty means RSS only |
+   | Quiosc | `com.miquelmir.quiosc` |
+   | Quiosc Monitor | `com.miquelmir.quiosc.monitor` |
+   | Quiosc Shield Config | `com.miquelmir.quiosc.shield-config` |
+   | Quiosc Shield Action | `com.miquelmir.quiosc.shield-action` |
 
-   Or from a terminal: `gh secret set ASC_KEY_P8 < AuthKey_XXXX.p8`.
-6. Run the workflow. When processing finishes (about 10–30 minutes), install **TestFlight** on the iPhone, add yourself under TestFlight → Internal Testing, and install Quiosc from there.
+### 3. Ask Apple for the Family Controls distribution entitlement
+
+Family Controls works in development builds without asking, but **TestFlight builds need Apple's approval.** Request it at <https://developer.apple.com/contact/request/family-controls-distribution>, once **for each of the four bundle IDs** above. Say it's a personal app that limits your own social media use. Approval can take days to weeks. You can do steps 4–6 meanwhile, but the TestFlight upload fails at signing until approval comes through.
+
+### 4. Create the app in App Store Connect
+
+At <https://appstoreconnect.apple.com/apps>: **+ → New App**, platform iOS, name anything not already taken on the App Store (e.g. "Quiosc Personal"), language English, bundle ID `com.miquelmir.quiosc`, SKU `quiosc`, access Full. Nothing gets published; the app record is just where TestFlight builds land.
+
+### 5. Create an App Store Connect API key
+
+This lets GitHub sign and upload on your behalf, so you never need Xcode or a certificate on a Mac.
+
+App Store Connect → **Users and Access → Integrations → App Store Connect API → Team Keys → +**. Name it `GitHub Actions`, access **Admin** (needed to create signing certificates). Then:
+
+- **Download the `.p8` file.** Apple only lets you do this once, so keep it somewhere safe.
+- Note the **Key ID** (in the key's row) and the **Issuer ID** (above the table).
+
+Also note your **Team ID**: <https://developer.apple.com/account> → Membership details, 10 characters.
+
+### 6. Add the secrets to GitHub
+
+In this repo: **Settings → Secrets and variables → Actions → New repository secret**, one per row:
+
+| Secret | Value |
+|---|---|
+| `APPLE_TEAM_ID` | Team ID |
+| `ASC_KEY_ID` | Key ID |
+| `ASC_ISSUER_ID` | Issuer ID |
+| `ASC_KEY_P8` | Open the `.p8` file in TextEdit and paste the whole thing, `-----BEGIN PRIVATE KEY-----` and `-----END PRIVATE KEY-----` lines included |
+| `GUARDIAN_API_KEY` | Optional. A free key from <https://open-platform.theguardian.com/access/> gives Guardian full text in the reader |
+| `NYT_API_KEY` | Optional. A key from <https://developer.nytimes.com> adds NYT Top Stories |
+
+Without the two optional keys, those papers come from RSS only. The keys are written into the build on GitHub and never committed.
+
+### 7. Run the TestFlight workflow
+
+Actions → **TestFlight** → **Run workflow** → Run. Wait for it to go green (about 5 minutes). Apple then processes the build for another 10–30 minutes and emails you when it's done.
+
+### 8. Install on the phone
+
+1. In App Store Connect → your app → **TestFlight → Internal Testing → +**, create a group (e.g. `Me`), add yourself, and add the build to it.
+2. On the iPhone, install **TestFlight** from the App Store and sign in with the same Apple ID. Quiosc appears there; tap **Install**.
+
+TestFlight builds expire after 90 days. Run the workflow again to get a fresh one.
+
+### 9. First run on the phone
+
+Use the reader for a few days before turning the shield on (see Rollout in DESIGN.md). Then test the shield: Limits → Allow Screen Time access → Choose apps → **Force shield now** → open a picked app. You should see "Time for the paper" and get the notification.
+
+If Screen Time access stays "Not asked yet" after you tap Allow, the Family Controls entitlement is missing from the signed build (see step 3).
+
+## Shipping a new version
+
+1. Change the code, then commit and push to `main` (or open a pull request). CI checks it compiles and the tests pass.
+2. When CI is green, go to Actions → TestFlight → Run workflow. The build number goes up automatically; to change the version shown in the app (`1.0`), edit `MARKETING_VERSION` in `Config/Shared.xcconfig`.
+3. TestFlight on the phone offers the update once Apple finishes processing it.
+
+## When the TestFlight run fails
+
+| Error in the log | Meaning | Fix |
+|---|---|---|
+| `Missing repository secrets: …` | Step 6 isn't finished | Add the secrets it names |
+| Mentions `Family Controls` / `com.apple.developer.family-controls` and a provisioning profile | Apple hasn't approved distribution yet | Wait for step 3, then run again |
+| `No suitable application records were found` | No app in App Store Connect | Step 4; the bundle ID must be exactly `com.miquelmir.quiosc` |
+| `Authentication failed` / `401` | API key secrets are wrong | Check Key ID and Issuer ID; paste the whole `.p8` again |
+| Anything about App Groups | Group not attached to all four App IDs | Step 2, the **Configure** part |
 
 ## Where this departs from DESIGN.md (and why)
 
-- **XcodeGen `project.yml` instead of an Xcode-created project.** No Xcode could run where this was written. `xcodegen generate` builds the same four targets with the plists and entitlements listed in the doc. You can still create the targets by hand and drag the folders in; the plists and entitlements in each folder are the ones to use.
-- **The minimum Xcode is 26.6, not 16**, because of your iOS 26.6 phone and the iOS 26.5 shield API.
+- **XcodeGen `project.yml` instead of an Xcode-created project**, so the project can be generated on GitHub's machines. It produces the same four targets with the plists and entitlements listed in the doc.
+- **Built on GitHub Actions with Xcode 26.6+, not Xcode 16 on a local Mac**, because of the iOS 26.6 phone and the iOS 26.5 shield API.
+- **TestFlight instead of installing from Xcode.** Without a local Mac, that's the only way onto the phone, and it requires Apple's Family Controls distribution approval.
 - **`AppTab`, not `Tab`**, so it doesn't clash with SwiftUI's `Tab` type.
 - **New Yorker hide list adds `Goings On`** (event listings), found in the 2026-11-02 re-fetch of `/feed/everything`.
 - **Economist Briefing, Finance & economics, and Europe are enabled.** They passed the article-shape check on 2026-11-02.
