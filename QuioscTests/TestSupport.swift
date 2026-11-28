@@ -43,7 +43,8 @@ func makeDraft(
     title: String = "Title",
     standfirst: String = "Standfirst",
     publishedAt: Date = Date(),
-    guardianBody: String? = nil
+    guardianBody: String? = nil,
+    araBody: String? = nil
 ) -> ArticleDraft {
     ArticleDraft(
         canonicalURL: URL(string: url)!,
@@ -55,7 +56,7 @@ func makeDraft(
         byline: nil,
         thumbnailURL: nil,
         guardianBodyHTML: guardianBody,
-        araBodyHTML: nil,
+        araBodyHTML: araBody,
         feedURL: nil
     )
 }

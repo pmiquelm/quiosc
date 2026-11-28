@@ -171,12 +171,17 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
 }
 
 /// `SFSafariViewController` stays inside Quiosc and can use an existing
-/// Safari login. It is the fallback, not the reading path.
+/// Safari login. It is the fallback when a page refuses the embedded view,
+/// and, with `reader`, the owner's Reader button: Safari's own Reader, so
+/// Quiosc never rewrites or stores the page.
 struct SafariSheet: UIViewControllerRepresentable {
     let url: URL
+    var reader = false
 
     func makeUIViewController(context: Context) -> SFSafariViewController {
-        SFSafariViewController(url: url)
+        let configuration = SFSafariViewController.Configuration()
+        configuration.entersReaderIfAvailable = reader
+        return SFSafariViewController(url: url, configuration: configuration)
     }
 
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
