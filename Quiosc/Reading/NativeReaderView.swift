@@ -142,9 +142,43 @@ enum NativeReaderPage {
         default:
             footer = "<a href=\"\(escape(article.canonicalURL))\">Read on the publisher’s site</a>"
         }
-        let lang = publication == .ara ? "ca" : "en"
-        let byline = article.byline.map { "<p class=\"byline\">\(escape($0))</p>" } ?? ""
-        let standfirst = article.standfirst.isEmpty ? "" : "<p class=\"standfirst\">\(escape(article.standfirst))</p>"
+        return document(
+            lang: publication == .ara ? "ca" : "en",
+            source: (publication?.displayName ?? "") + (article.section.map { " · " + $0 } ?? ""),
+            title: article.title,
+            standfirst: article.standfirst,
+            byline: article.byline,
+            bodyHTML: bodyHTML,
+            footer: footer
+        )
+    }
+
+    /// PROTOTYPE: a Reader view of the page open in the in-app web view.
+    static func html(for article: Article, extracted page: ReaderExtractor.Page) -> String {
+        let publication = article.publication
+        return document(
+            lang: publication == .ara ? "ca" : "en",
+            source: page.siteName ?? publication?.displayName ?? "",
+            title: page.title.isEmpty ? article.title : page.title,
+            standfirst: "",
+            byline: page.byline,
+            bodyHTML: page.bodyHTML,
+            footer: "Reader view of the page you have open. Nothing is saved. <a href=\"\(escape(article.canonicalURL))\">Back to the page</a>"
+        )
+    }
+
+    /// `footer` is trusted markup we write; everything else is escaped here.
+    private static func document(
+        lang: String,
+        source: String,
+        title: String,
+        standfirst: String,
+        byline: String?,
+        bodyHTML: String,
+        footer: String
+    ) -> String {
+        let byline = byline.map { "<p class=\"byline\">\(escape($0))</p>" } ?? ""
+        let standfirst = standfirst.isEmpty ? "" : "<p class=\"standfirst\">\(escape(standfirst))</p>"
 
         return """
         <!doctype html>
@@ -170,8 +204,8 @@ enum NativeReaderPage {
         </style>
         </head>
         <body>
-        <p class="source">\(escape(publication?.displayName ?? ""))\(article.section.map { " · " + escape($0) } ?? "")</p>
-        <h1>\(escape(article.title))</h1>
+        <p class="source">\(escape(source))</p>
+        <h1>\(escape(title))</h1>
         \(standfirst)
         \(byline)
         <article>\(bodyHTML)</article>

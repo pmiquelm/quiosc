@@ -19,6 +19,8 @@ struct PublisherWebView: View {
     /// Called, debounced, while the owner scrolls the story itself (not a link
     /// followed from it), and once more on leaving.
     var onScrollFraction: ((Double) -> Void)? = nil
+    /// Filled with the live web view, for the Reader button.
+    var handle: WebViewHandle? = nil
 
     @State private var progress: Double = 0
     @State private var failed = false
@@ -31,6 +33,7 @@ struct PublisherWebView: View {
             onLeaveLivePage: onLeaveLivePage,
             startFraction: startFraction,
             onScrollFraction: onScrollFraction,
+            handle: handle,
             onProgress: { progress = $0 },
             onFailure: { failed = true }
         )
@@ -65,6 +68,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
     let onLeaveLivePage: ((WKWebView) -> Void)?
     let startFraction: Double?
     let onScrollFraction: ((Double) -> Void)?
+    let handle: WebViewHandle?
     let onProgress: (Double) -> Void
     let onFailure: () -> Void
 
@@ -84,6 +88,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         context.coordinator.observe(view)
+        handle?.webView = view
         let archiveData = archiveFile.flatMap { try? Data(contentsOf: $0) }
         context.coordinator.isArchive = archiveData != nil
         let url = url

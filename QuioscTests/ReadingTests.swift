@@ -58,3 +58,28 @@ final class ContentBlockerTests: XCTestCase {
         XCTAssertFalse(blocked("https://notdoubleclick.net.example.com/"))
     }
 }
+
+final class ReaderExtractorTests: XCTestCase {
+    private let longParagraphs = String(repeating: "<p>This is a long sentence of the article body that keeps going. </p>", count: 20)
+
+    func testAcceptsAFullArticleAndSanitizesIt() throws {
+        let page = try XCTUnwrap(ReaderExtractor.page(from: [
+            "title": "A headline",
+            "byline": "By <b>Someone</b>",
+            "siteName": "",
+            "content": "<div><script>alert(1)</script>" + longParagraphs + "<iframe src=\"https://x\"></iframe></div>",
+        ]))
+        XCTAssertEqual(page.title, "A headline")
+        XCTAssertEqual(page.byline, "By Someone")
+        XCTAssertNil(page.siteName)
+        XCTAssertFalse(page.bodyHTML.contains("script"))
+        XCTAssertFalse(page.bodyHTML.contains("iframe"))
+        XCTAssertTrue(page.bodyHTML.contains("<p>"))
+    }
+
+    func testRejectsATeaserAndNonResults() {
+        XCTAssertNil(ReaderExtractor.page(from: ["title": "T", "content": "<p>Subscribe to keep reading.</p>"]))
+        XCTAssertNil(ReaderExtractor.page(from: nil))
+        XCTAssertNil(ReaderExtractor.page(from: NSNull()))
+    }
+}
