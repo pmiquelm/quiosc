@@ -1,0 +1,18 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Limits" : {
+      "comment" : "Tab title"
+    },
+    "Papers" : {
+      "comment" : "Tab title"
+    },
+    "Saved" : {
+      "comment" : "Tab title"
+    },
+    "Today" : {
+      "comment" : "Tab title"
+    }
+  },
+  "version" : "1.0"
+}

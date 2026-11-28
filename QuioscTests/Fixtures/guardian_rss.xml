@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/" version="2.0">
+  <channel>
+    <title>Synthetic Guardian fixture</title>
+    <link>https://www.theguardian.com/international</link>
+    <item>
+      <title>Synthetic headline about a harbour</title>
+      <link>https://www.theguardian.com/world/2026/nov/02/synthetic-harbour?utm_source=rss&amp;utm_medium=feed#comments</link>
+      <description>&lt;p&gt;A short synthetic &lt;strong&gt;standfirst&lt;/strong&gt; written for tests.&lt;/p&gt;&lt;p&gt;&lt;a href="https://www.theguardian.com/x"&gt;Continue reading...&lt;/a&gt;&lt;/p&gt;</description>
+      <category domain="https://www.theguardian.com/world/world">World news</category>
+      <pubDate>Mon, 02 Nov 2026 15:18:17 GMT</pubDate>
+      <guid>https://www.theguardian.com/world/2026/nov/02/synthetic-harbour</guid>
+      <media:content width="140" url="https://i.guim.co.uk/img/small.jpg"/>
+      <media:content width="460" url="https://i.guim.co.uk/img/large.jpg"/>
+      <dc:creator>Test Writer</dc:creator>
+    </item>
+  </channel>
+</rss>

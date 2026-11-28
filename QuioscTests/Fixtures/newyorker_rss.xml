@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/" version="2.0">
+  <channel>
+    <title>Synthetic New Yorker fixture</title>
+    <item>
+      <title>A Synthetic Radio Hour Episode</title>
+      <link>https://www.newyorker.com/podcast/the-new-yorker-radio-hour/synthetic-episode</link>
+      <guid isPermaLink="false">6ae518460e474a0000000001</guid>
+      <pubDate>Mon, 02 Nov 2026 10:00:00 +0000</pubDate>
+      <description>Short synthetic description.</description>
+      <category>Podcast / The New Yorker Radio Hour</category>
+      <media:thumbnail url="https://media.newyorker.com/photos/podcast.jpg" width="1280" height="720"/>
+    </item>
+    <item>
+      <title>A Synthetic Short Story</title>
+      <link>https://www.newyorker.com/magazine/2026/11/09/a-synthetic-short-story</link>
+      <guid isPermaLink="false">6ae518460e474a0000000002</guid>
+      <pubDate>Mon, 02 Nov 2026 11:00:00 +0000</pubDate>
+      <description>Short synthetic description of fiction.</description>
+      <category>Magazine / Fiction</category>
+      <media:thumbnail url="https://media.newyorker.com/photos/fiction.jpg" width="1280" height="720"/>
+    </item>
+    <item>
+      <title>The Synthetic Holiday Gift Guide</title>
+      <link>https://www.newyorker.com/culture/synthetic-gift-guide</link>
+      <guid isPermaLink="false">6ae518460e474a0000000003</guid>
+      <pubDate>Mon, 02 Nov 2026 12:00:00 +0000</pubDate>
+      <description>Short synthetic description.</description>
+      <category>Culture / Shopping</category>
+    </item>
+  </channel>
+</rss>

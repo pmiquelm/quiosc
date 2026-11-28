@@ -1,0 +1,165 @@
+import Foundation
+import SwiftData
+import os
+
+/// Runs every enabled source in parallel, isolated: one dead feed records
+/// `lastError` on its `FeedSource` and leaves its old rows on screen.
+/// The lists never wait on this — they read SwiftData through `@Query`.
+@MainActor
+final class RefreshCoordinator: ObservableObject {
+    /// For the background task, which has no SwiftUI environment.
+    static weak var current: RefreshCoordinator?
+
+    static let foregroundStaleness: TimeInterval = 5 * 60
+    static let retentionDays = 14
+
+    @Published private(set) var isRefreshing = false
+    @Published private(set) var lastAttemptAt: Date?
+
+    let container: ModelContainer
+    private let session: URLSession
+
+    init(container: ModelContainer, session: URLSession = QuioscHTTP.makeSession()) {
+        self.container = container
+        self.session = session
+        Self.current = self
+    }
+
+    private var context: ModelContext { container.mainContext }
+
+    /// On foreground: refresh if the last full attempt was over 5 minutes ago.
+    func refreshIfStale() async {
+        if let last = lastAttemptAt, Date().timeIntervalSince(last) < Self.foregroundStaleness { return }
+        await refreshAll()
+    }
+
+    /// Pull to refresh, and the background task.
+    func refreshAll() async {
+        do {
+            try FeedCatalog.seed(into: context)
+        } catch {
+            Logger.refresh.error("seed failed: \(String(describing: type(of: error)), privacy: .public)")
+        }
+        await refresh(using: makeSources())
+    }
+
+    func makeSources() -> [any ArticleSource] {
+        let descriptor = FetchDescriptor<FeedSource>(
+            predicate: #Predicate { $0.enabled == true },
+            sortBy: [SortDescriptor(\.sortOrder)]
+        )
+        let feeds = (try? context.fetch(descriptor)) ?? []
+        var sources: [any ArticleSource] = feeds.compactMap { feed in
+            guard let publication = feed.publication, let url = URL(string: feed.url) else { return nil }
+            return RSSArticleSource(id: feed.url, publication: publication, feedURL: url, chip: feed.chip, session: session)
+        }
+        // Keyed adapters are added only when the key exists. RSS for that paper still runs.
+        if let key = APIKeys.nyt {
+            sources.append(NYTTopStoriesSource(apiKey: key, session: session))
+        }
+        if let key = APIKeys.guardian {
+            let sections = FeedCatalog.guardianSectionIDs(from: feeds)
+            if !sections.isEmpty {
+                sources.append(GuardianAPISource(apiKey: key, sectionIDs: sections, session: session))
+            }
+        }
+        return sources
+    }
+
+    func refresh(using sources: [any ArticleSource]) async {
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        lastAttemptAt = Date()
+        defer { isRefreshing = false }
+
+        await withTaskGroup(of: SourceResult.self) { group in
+            for source in sources {
+                group.addTask {
+                    do {
+                        let drafts = try await source.fetch(since: nil)
+                        return SourceResult(sourceID: source.id, policy: source.mergePolicy, drafts: drafts, errorDescription: nil)
+                    } catch {
+                        return SourceResult(sourceID: source.id, policy: source.mergePolicy, drafts: [], errorDescription: Self.describe(error))
+                    }
+                }
+            }
+            for await result in group {
+                persist(result)
+            }
+        }
+        prune()
+    }
+
+    nonisolated static func describe(_ error: Error) -> String {
+        (error as? LocalizedError)?.errorDescription ?? String(describing: type(of: error))
+    }
+
+    // MARK: Persist
+
+    /// Upsert by canonical URL. A throw here is caught per result and never
+    /// cancels the other sources.
+    func persist(_ result: SourceResult, now: Date = Date()) {
+        let feed = feedSource(url: result.sourceID)
+
+        if let message = result.errorDescription {
+            feed?.lastError = message
+            Logger.refresh.error("source \(result.sourceID, privacy: .public) failed: \(message, privacy: .public)")
+            try? context.save()
+            return
+        }
+
+        do {
+            let keys = result.drafts.map { $0.canonicalURL.absoluteString }
+            let existing = try context.fetch(FetchDescriptor<Article>(predicate: #Predicate { keys.contains($0.canonicalURL) }))
+            var byURL = Dictionary(existing.map { ($0.canonicalURL, $0) }, uniquingKeysWith: { first, _ in first })
+            let cutoff = Self.retentionCutoff(now: now)
+
+            for draft in result.drafts {
+                let key = draft.canonicalURL.absoluteString
+                if let article = byURL[key] {
+                    article.merge(draft, policy: result.policy)
+                } else {
+                    // Some feeds carry years of backlog (Economist sections: 300 items).
+                    // Nothing older than the retention window is inserted.
+                    guard draft.publishedAt >= cutoff else { continue }
+                    let article = Article(draft: draft, sourceID: result.sourceID, fetchedAt: now)
+                    context.insert(article)
+                    byURL[key] = article
+                }
+            }
+            feed?.lastSuccessAt = now
+            feed?.lastError = nil
+            try context.save()
+        } catch {
+            context.rollback()
+            feed?.lastError = "Could not save: \(Self.describe(error))"
+            try? context.save()
+            Logger.refresh.error("persist \(result.sourceID, privacy: .public) failed")
+        }
+    }
+
+    private func feedSource(url: String) -> FeedSource? {
+        var d = FetchDescriptor<FeedSource>(predicate: #Predicate { $0.url == url })
+        d.fetchLimit = 1
+        return try? context.fetch(d).first
+    }
+
+    // MARK: Prune
+
+    static func retentionCutoff(now: Date = Date()) -> Date {
+        Calendar.current.date(byAdding: .day, value: -retentionDays, to: now) ?? now
+    }
+
+    /// On launch and after each refresh. Saved rows stay until unsaved.
+    func prune(now: Date = Date()) {
+        let cutoff = Self.retentionCutoff(now: now)
+        do {
+            try context.delete(model: Article.self, where: #Predicate<Article> {
+                !$0.isSaved && $0.publishedAt < cutoff
+            })
+            try context.save()
+        } catch {
+            Logger.refresh.error("prune failed: \(String(describing: type(of: error)), privacy: .public)")
+        }
+    }
+}

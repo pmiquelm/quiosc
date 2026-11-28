@@ -1,0 +1,49 @@
+{
+  "response": {
+    "status": "ok",
+    "total": 3,
+    "results": [
+      {
+        "id": "world/2026/nov/02/synthetic-harbour",
+        "type": "article",
+        "sectionId": "world",
+        "sectionName": "World news",
+        "webPublicationDate": "2026-11-02T15:18:17Z",
+        "webUrl": "https://www.theguardian.com/world/2026/nov/02/synthetic-harbour",
+        "fields": {
+          "headline": "Synthetic <em>headline</em> about a harbour",
+          "trailText": "<p>A synthetic trail &amp; text.</p>",
+          "thumbnail": "https://media.guim.co.uk/synthetic/500.jpg",
+          "byline": "<a href=\"https://www.theguardian.com/profile/test\">Test Writer</a>",
+          "body": "<p>First synthetic paragraph.</p><p>Second synthetic paragraph with <a href=\"https://www.theguardian.com/x\" onclick=\"steal()\">a link</a>.</p><script>bad()</script>",
+          "bodyText": "PLAIN TEXT THAT MUST NOT BE STORED"
+        }
+      },
+      {
+        "id": "world/2026/nov/02/synthetic-no-body",
+        "type": "article",
+        "sectionId": "world",
+        "sectionName": "World news",
+        "webPublicationDate": "2026-11-02T14:00:00Z",
+        "webUrl": "https://www.theguardian.com/world/2026/nov/02/synthetic-no-body",
+        "fields": {
+          "headline": "Synthetic story with only bodyText",
+          "trailText": "Trail.",
+          "bodyText": "PLAIN TEXT THAT MUST NOT BE STORED"
+        }
+      },
+      {
+        "id": "sport/2026/nov/02/synthetic-match",
+        "type": "article",
+        "sectionId": "sport",
+        "sectionName": "Sport",
+        "webPublicationDate": "2026-11-02T13:00:00Z",
+        "webUrl": "https://www.theguardian.com/sport/2026/nov/02/synthetic-match",
+        "fields": {
+          "headline": "Synthetic match report",
+          "body": "<p>Should never be inserted.</p>"
+        }
+      }
+    ]
+  }
+}

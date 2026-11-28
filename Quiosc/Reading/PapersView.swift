@@ -1,0 +1,83 @@
+import SwiftData
+import SwiftUI
+
+struct PapersView: View {
+    @Query private var feeds: [FeedSource]
+
+    var body: some View {
+        List(PublicationID.papersOrder, id: \.self) { publication in
+            NavigationLink(value: publication) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(publication.displayName).font(.headline)
+                    let failing = feeds.filter { $0.publication == publication && $0.enabled && $0.lastError != nil }
+                    if !failing.isEmpty {
+                        Text("\(failing.count) feed(s) failing")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Papers")
+        .navigationDestination(for: PublicationID.self) { publication in
+            PaperView(publication: publication)
+        }
+        .articleDestinations()
+    }
+}
+
+/// One paper. The New Yorker gets a toggle for its hidden groups, off by default.
+struct PaperView: View {
+    let publication: PublicationID
+    @State private var showHidden = false
+
+    var body: some View {
+        PaperArticleList(publication: publication, showHidden: showHidden)
+            .id(showHidden)
+            .navigationTitle(publication.shortName)
+            .toolbar {
+                if publication == .newYorker {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Toggle("Podcasts, cartoons, humor", isOn: $showHidden)
+                            .toggleStyle(.button)
+                            .font(.caption)
+                    }
+                }
+            }
+    }
+}
+
+private struct PaperArticleList: View {
+    @EnvironmentObject private var coordinator: RefreshCoordinator
+    @Query private var articles: [Article]
+    @Query private var feeds: [FeedSource]
+
+    init(publication: PublicationID, showHidden: Bool) {
+        let raw = publication.rawValue
+        let sort = [SortDescriptor(\Article.publishedAt, order: .reverse), SortDescriptor(\Article.canonicalURL)]
+        if showHidden {
+            _articles = Query(filter: #Predicate<Article> { $0.publicationRaw == raw }, sort: sort)
+        } else {
+            _articles = Query(filter: #Predicate<Article> { $0.publicationRaw == raw && $0.isHiddenByDefault == false }, sort: sort)
+        }
+        _feeds = Query(filter: #Predicate<FeedSource> { $0.publicationRaw == raw && $0.enabled == true && $0.lastError != nil })
+    }
+
+    var body: some View {
+        List {
+            FeedErrorBanner(feeds: feeds)
+            ForEach(articles) { article in
+                NavigationLink(value: article) {
+                    ArticleRow(article: article)
+                }
+            }
+        }
+        .listStyle(.plain)
+        .overlay {
+            if articles.isEmpty {
+                ContentUnavailableView("Nothing from this paper yet", systemImage: "newspaper")
+            }
+        }
+        .refreshable { await coordinator.refreshAll() }
+    }
+}
