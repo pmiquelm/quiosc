@@ -98,9 +98,9 @@ final class RouterTests: XCTestCase {
     @MainActor
     func testOnlyTodayRouteIsHandled() {
         let router = Router()
-        router.tab = .limits
+        router.tab = .settings
         router.handle(URL(string: "quiosc://saved")!)
-        XCTAssertEqual(router.tab, .limits)
+        XCTAssertEqual(router.tab, .settings)
         router.handle(URL(string: "quiosc://today")!)
         XCTAssertEqual(router.tab, .today)
     }
