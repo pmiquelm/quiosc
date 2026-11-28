@@ -45,10 +45,10 @@ final class LimitsController: ObservableObject {
         settings.featureEnabled && settings.shieldsLatched && !isPaused && pausesLeftToday > 0
     }
 
-    /// iOS 26 added `.approvedWithDataAccess`; both mean the shield can run.
+    /// iOS 26.4 added `.approvedWithDataAccess`; both mean the shield can run.
     var isAuthorized: Bool {
         if authorization == .approved { return true }
-        if #available(iOS 26.0, *), authorization == .approvedWithDataAccess { return true }
+        if #available(iOS 26.4, *), authorization == .approvedWithDataAccess { return true }
         return false
     }
 
