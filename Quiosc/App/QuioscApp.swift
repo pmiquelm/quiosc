@@ -9,6 +9,7 @@ struct QuioscApp: App {
     @StateObject private var router = Router.shared
     @StateObject private var limits = LimitsController()
     @StateObject private var coordinator: RefreshCoordinator
+    @StateObject private var prefetcher: ArchivePrefetcher
     private let container: ModelContainer
 
     init() {
@@ -19,7 +20,13 @@ struct QuioscApp: App {
             fatalError("SwiftData store failed to open: \(error)")
         }
         self.container = container
-        _coordinator = StateObject(wrappedValue: RefreshCoordinator(container: container))
+        let coordinator = RefreshCoordinator(container: container)
+        let prefetcher = ArchivePrefetcher(container: container)
+        coordinator.onRefreshFinished = { [weak prefetcher] in
+            await prefetcher?.run()
+        }
+        _coordinator = StateObject(wrappedValue: coordinator)
+        _prefetcher = StateObject(wrappedValue: prefetcher)
     }
 
     var body: some Scene {
@@ -27,6 +34,7 @@ struct QuioscApp: App {
             RootView()
                 .environmentObject(router)
                 .environmentObject(coordinator)
+                .environmentObject(prefetcher)
                 .environmentObject(limits)
                 .onOpenURL { router.handle($0) }
         }

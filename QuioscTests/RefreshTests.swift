@@ -92,6 +92,33 @@ final class RefreshTests: XCTestCase {
         XCTAssertEqual(try articles().map(\.canonicalURL), ["https://x.com/2"])
     }
 
+    func testPruneDeletesArchiveFilesWithTheirRows() throws {
+        let context = container.mainContext
+        let old = Calendar.current.date(byAdding: .day, value: -20, to: Date())!
+        let unsaved = Article(draft: makeDraft("https://x.com/archived", publishedAt: old), sourceID: "s", fetchedAt: old)
+        let saved = Article(draft: makeDraft("https://x.com/archived-saved", publishedAt: old), sourceID: "s", fetchedAt: old)
+        saved.isSaved = true
+        context.insert(unsaved)
+        context.insert(saved)
+        try ArticleArchive.write(Data("a".utf8), for: unsaved)
+        try ArticleArchive.write(Data("b".utf8), for: saved)
+        try context.save()
+        let doomedFile = try XCTUnwrap(ArticleArchive.existingFile(for: unsaved))
+        let keptFile = try XCTUnwrap(ArticleArchive.existingFile(for: saved))
+        defer { try? FileManager.default.removeItem(at: keptFile) }
+
+        coordinator.prune()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: doomedFile.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: keptFile.path))
+    }
+
+    func testArchivePathIsStablePerURL() {
+        let a = ArticleArchive.relativePath(for: "https://www.nytimes.com/2026/11/28/world/x.html")
+        XCTAssertEqual(a, ArticleArchive.relativePath(for: "https://www.nytimes.com/2026/11/28/world/x.html"))
+        XCTAssertNotEqual(a, ArticleArchive.relativePath(for: "https://www.nytimes.com/2026/11/28/world/y.html"))
+        XCTAssertTrue(a.hasPrefix("archives/") && a.hasSuffix(".webarchive"))
+    }
+
     func testGuardianSectionIDsSkipInternational() throws {
         try FeedCatalog.seed(into: container.mainContext)
         let feeds = try container.mainContext.fetch(FetchDescriptor<FeedSource>())

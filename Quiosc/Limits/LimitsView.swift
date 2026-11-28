@@ -4,7 +4,11 @@ import UserNotifications
 
 struct LimitsView: View {
     @EnvironmentObject private var limits: LimitsController
+    @EnvironmentObject private var prefetcher: ArchivePrefetcher
     @State private var showPicker = false
+    @AppStorage(PrefetchSettings.enabledKey) private var prefetchEnabled = true
+    @AppStorage(PrefetchSettings.countKey) private var prefetchCount = PrefetchSettings.defaultCount
+    @AppStorage(PrefetchSettings.cellularKey) private var prefetchOnCellular = false
 
     var body: some View {
         Form {
@@ -21,6 +25,7 @@ struct LimitsView: View {
             notificationSection
             limitSection
             pauseSection
+            prefetchSection
             honestySection
             debugSection
         }
@@ -116,6 +121,45 @@ struct LimitsView: View {
             .disabled(!limits.isAuthorized || !limits.hasSelection)
         } footer: {
             Text("This is Quiosc’s own budget. It cannot see or replace the limits in Settings › Screen Time. Turn those off for the same apps, or set Quiosc a few minutes lower so its shield comes first.")
+        }
+    }
+
+    private var prefetchSection: some View {
+        Section {
+            Toggle("Save top stories for offline", isOn: $prefetchEnabled)
+            if prefetchEnabled {
+                Stepper(
+                    "Top \(prefetchCount) stories",
+                    value: $prefetchCount,
+                    in: PrefetchSettings.countRange,
+                    step: 5
+                )
+                Toggle("Also on cellular", isOn: $prefetchOnCellular)
+                if prefetcher.isRunning {
+                    LabeledContent("Saving…") { ProgressView() }
+                } else if let summary = prefetcher.lastSummary {
+                    Text(summary)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("Reading offline")
+        } footer: {
+            Text("After each refresh, on Wi-Fi, Quiosc loads the top stories on Today that open as a web page, with your logins, and keeps a copy on this phone so they open instantly and offline. Log in to each paper once first. Guardian and Ara stories with text are always offline. Copies are deleted with the story after 14 days, or when you turn this off.")
+        }
+        .onChange(of: prefetchEnabled) { _, on in
+            if on {
+                Task { await prefetcher.run() }
+            } else {
+                prefetcher.clearAll()
+            }
+        }
+        .onChange(of: prefetchCount) { _, _ in
+            Task { await prefetcher.run() }
+        }
+        .onChange(of: prefetchOnCellular) { _, on in
+            if on { Task { await prefetcher.run() } }
         }
     }
 
