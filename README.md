@@ -13,11 +13,12 @@ The code compiles with Xcode 26.6 on GitHub Actions, and all 44 unit tests pass.
 | PR 1: skeleton, App Group, `quiosc://today`, models, four tabs | yes | compiles; tests pass |
 | PR 2: RSS parser, catalog, refresh, dedupe, prune, tests | yes | compiles; tests pass |
 | PR 3: Guardian and NYT key adapters | yes | compiles; tests pass |
-| PR 4: reading UI (native reader, in-app web view, Safari fallback) | yes, without web-archive prefetch | compiles; not yet seen on a screen |
+| PR 4: reading UI (native reader, in-app web view, Safari fallback) | yes, including top-stories web-archive prefetch | not yet built or seen on a screen |
 | PR 5: authorization, picker, settings | yes | compiles; needs the phone |
 | PR 6: Device Activity Monitor, debug shield | yes | compiles; needs the phone |
 | PR 7: shield copy, handoff notification, pause | yes | compiles; needs the phone |
-| PRs 8–10, offline prefetch | not started | — |
+| PR 8 (first half): swipe left on a row to save/unsave | yes | not yet built |
+| PRs 8–10, rest | not started | — |
 
 ## How building works
 
@@ -140,6 +141,6 @@ If Screen Time access stays "Not asked yet" after you tap Allow, the Family Cont
 
 ## Not done yet
 
-- Web-archive prefetch for logged-in pages (DESIGN.md "Offline and prefetch"). `Article.archivePath` exists but nothing writes it.
-- PRs 8–10: bookmarking from the list, resuming mid-story, the overnight cache, three stories on the shield.
+- Prefetch does not yet detect a paywall interstitial (saved while logged out); log in to each paper once before relying on the offline copy. No "Not on this phone yet" offline row state.
+- PRs 8–10: resuming mid-story, the overnight cache, three stories on the shield.
 - A real app icon (`AppIcon.png` is a placeholder serif Q, there so App Store uploads validate).

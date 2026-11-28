@@ -1,0 +1,301 @@
+import CryptoKit
+import Foundation
+import Network
+import SwiftData
+import UIKit
+import WebKit
+import os
+
+/// Settings for the top-stories prefetch. They live in Limits (DESIGN.md
+/// "Offline and prefetch"): on by default, N = 15 down the Today list,
+/// Wi-Fi only unless the owner allows cellular.
+enum PrefetchSettings {
+    static let enabledKey = "prefetch.enabled"
+    static let countKey = "prefetch.count"
+    static let cellularKey = "prefetch.allowCellular"
+
+    static let defaultCount = 15
+    static let countRange = 5...40
+
+    static var enabled: Bool {
+        UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
+    }
+
+    static var count: Int {
+        let stored = UserDefaults.standard.object(forKey: countKey) as? Int ?? defaultCount
+        return min(max(stored, countRange.lowerBound), countRange.upperBound)
+    }
+
+    static var allowCellular: Bool {
+        UserDefaults.standard.bool(forKey: cellularKey)
+    }
+}
+
+/// On-disk web archives of logged-in publisher pages. The bytes live in
+/// `Caches/archives/<sha256(canonical URL)>.webarchive`, never in SwiftData;
+/// `Article.archivePath` holds the relative path. Nothing parses an archive
+/// back into a body column.
+enum ArticleArchive {
+    static let folder = "archives"
+    static let mimeType = "application/x-webarchive"
+
+    private static var cachesDirectory: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+    }
+
+    static func relativePath(for canonicalURL: String) -> String {
+        let digest = SHA256.hash(data: Data(canonicalURL.utf8))
+        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        return "\(folder)/\(hex).webarchive"
+    }
+
+    static func fileURL(relativePath: String) -> URL {
+        cachesDirectory.appendingPathComponent(relativePath)
+    }
+
+    /// The archive for this row, only if it is still on disk. iOS may purge
+    /// Caches at any time; a missing file just means "load it live".
+    static func existingFile(for article: Article) -> URL? {
+        guard let path = article.archivePath else { return nil }
+        let url = fileURL(relativePath: path)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    @MainActor
+    static func write(_ data: Data, for article: Article) throws {
+        let relative = relativePath(for: article.canonicalURL)
+        let url = fileURL(relativePath: relative)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+        article.archivePath = relative
+    }
+
+    static func remove(relativePath: String) {
+        try? FileManager.default.removeItem(at: fileURL(relativePath: relativePath))
+    }
+
+    static func removeAll() {
+        try? FileManager.default.removeItem(at: cachesDirectory.appendingPathComponent(folder))
+    }
+}
+
+/// Loads the first N Today stories that have no native body into one hidden
+/// `WKWebView`, one at a time, with the reader's own cookie jar, and saves a
+/// web archive of each so a tap opens instantly and offline.
+///
+/// Foreground only, after a refresh, Wi-Fi unless cellular is allowed.
+/// Never two loads at once.
+@MainActor
+final class ArchivePrefetcher: NSObject, ObservableObject {
+    static weak var current: ArchivePrefetcher?
+
+    /// A page that has not finished by then is skipped for this run.
+    static let pageTimeout: Duration = .seconds(30)
+    /// Let late layout and lazy images settle before archiving.
+    static let settleDelay: Duration = .seconds(2)
+
+    @Published private(set) var isRunning = false
+    @Published private(set) var lastSummary: String?
+
+    private let container: ModelContainer
+    private let pathMonitor = NWPathMonitor()
+
+    private var webView: WKWebView?
+    private var pending: CheckedContinuation<Bool, Never>?
+    private var timeoutTask: Task<Void, Never>?
+    private var mainFrameFailed = false
+    private var rerunRequested = false
+
+    init(container: ModelContainer) {
+        self.container = container
+        super.init()
+        pathMonitor.start(queue: DispatchQueue(label: "com.miquelmir.quiosc.prefetch.path"))
+        Self.current = self
+    }
+
+    private var context: ModelContext { container.mainContext }
+
+    // MARK: Run
+
+    func run() async {
+        guard PrefetchSettings.enabled else { return }
+        guard !isRunning else {
+            rerunRequested = true
+            return
+        }
+        guard canContinue() else { return }
+
+        isRunning = true
+        defer {
+            isRunning = false
+            webView = nil
+        }
+
+        repeat {
+            rerunRequested = false
+            let queue = candidates(limit: PrefetchSettings.count)
+            var saved = 0
+            var failed = 0
+            for article in queue {
+                guard canContinue() else { break }
+                if await archive(article) { saved += 1 } else { failed += 1 }
+            }
+            let onPhone = onPhoneCount(limit: PrefetchSettings.count)
+            lastSummary = "\(onPhone) of the top \(PrefetchSettings.count) stories are on this phone."
+            Logger.reading.info("prefetch: saved \(saved), failed \(failed), on phone \(onPhone)")
+        } while rerunRequested && canContinue()
+    }
+
+    /// Turning prefetch off deletes every archive.
+    func clearAll() {
+        let descriptor = FetchDescriptor<Article>(predicate: #Predicate { $0.archivePath != nil })
+        for article in (try? context.fetch(descriptor)) ?? [] {
+            article.archivePath = nil
+        }
+        try? context.save()
+        ArticleArchive.removeAll()
+        lastSummary = nil
+    }
+
+    /// The Today list, top down, skipping rows the native reader already
+    /// covers and rows whose archive is already on disk.
+    func candidates(limit: Int) -> [Article] {
+        topWebStories(limit: limit).filter { ArticleArchive.existingFile(for: $0) == nil }
+    }
+
+    private func onPhoneCount(limit: Int) -> Int {
+        topWebStories(limit: limit).filter { ArticleArchive.existingFile(for: $0) != nil }.count
+    }
+
+    private func topWebStories(limit: Int) -> [Article] {
+        var descriptor = FetchDescriptor<Article>(
+            predicate: #Predicate { $0.isHiddenByDefault == false },
+            sortBy: Article.newestFirst
+        )
+        descriptor.fetchLimit = 400
+        let rows = (try? context.fetch(descriptor)) ?? []
+        return Array(
+            rows.lazy
+                .filter { $0.nativeBodyHTML == nil && $0.url?.scheme == "https" }
+                .prefix(limit)
+        )
+    }
+
+    private func canContinue() -> Bool {
+        guard PrefetchSettings.enabled else { return false }
+        guard UIApplication.shared.applicationState == .active else { return false }
+        let path = pathMonitor.currentPath
+        guard path.status == .satisfied else { return false }
+        if path.isExpensive || path.usesInterfaceType(.cellular) {
+            return PrefetchSettings.allowCellular
+        }
+        return true
+    }
+
+    // MARK: One page
+
+    private func archive(_ article: Article) async -> Bool {
+        guard let url = article.url else { return false }
+        let view = loader()
+        guard await load(url, in: view) else { return false }
+        try? await Task.sleep(for: Self.settleDelay)
+
+        let data: Data? = await withCheckedContinuation { continuation in
+            view.createWebArchiveData { result in
+                continuation.resume(returning: try? result.get())
+            }
+        }
+        guard let data, !data.isEmpty else { return false }
+        do {
+            try ArticleArchive.write(data, for: article)
+            try context.save()
+            return true
+        } catch {
+            Logger.reading.error("prefetch write failed: \(String(describing: type(of: error)), privacy: .public)")
+            return false
+        }
+    }
+
+    private func loader() -> WKWebView {
+        if let webView { return webView }
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default() // the reader's cookie jar, so the login is sent
+        config.mediaTypesRequiringUserActionForPlayback = .all // a hidden view must never play sound
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
+        view.navigationDelegate = self
+        view.uiDelegate = self
+        webView = view
+        return view
+    }
+
+    private func load(_ url: URL, in view: WKWebView) async -> Bool {
+        mainFrameFailed = false
+        return await withCheckedContinuation { continuation in
+            pending = continuation
+            view.load(URLRequest(url: url))
+            timeoutTask = Task { [weak self] in
+                try? await Task.sleep(for: Self.pageTimeout)
+                guard !Task.isCancelled else { return }
+                self?.finish(false)
+            }
+        }
+    }
+
+    private func finish(_ ok: Bool) {
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        guard let continuation = pending else { return }
+        pending = nil
+        if !ok { webView?.stopLoading() }
+        continuation.resume(returning: ok)
+    }
+}
+
+extension ArchivePrefetcher: WKNavigationDelegate, WKUIDelegate {
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationResponse: WKNavigationResponse,
+        decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+    ) {
+        if navigationResponse.isForMainFrame,
+           let http = navigationResponse.response as? HTTPURLResponse,
+           http.statusCode >= 400 {
+            mainFrameFailed = true
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        finish(!mainFrameFailed)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        fail(error)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        fail(error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        self.webView = nil
+        finish(false)
+    }
+
+    /// No pop-ups from a hidden view.
+    func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        nil
+    }
+
+    private func fail(_ error: Error) {
+        let ns = error as NSError
+        // -999 is a cancelled load (a redirect replacing it), not a failure.
+        if ns.domain == NSURLErrorDomain, ns.code == NSURLErrorCancelled { return }
+        finish(false)
+    }
+}

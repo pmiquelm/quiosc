@@ -13,6 +13,7 @@ struct SavedView: View {
             NavigationLink(value: article) {
                 ArticleRow(article: article)
             }
+            .saveSwipeAction(for: article)
         }
         .listStyle(.plain)
         .overlay {
