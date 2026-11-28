@@ -146,7 +146,7 @@ struct LimitsView: View {
         } header: {
             Text("Reading offline")
         } footer: {
-            Text("After each refresh, on Wi-Fi, Quiosc loads the top stories on Today that open as a web page, with your logins, and keeps a copy on this phone so they open instantly and offline. Log in to each paper once first. Guardian and Ara stories with text are always offline. Copies are deleted with the story after 14 days, or when you turn this off.")
+            Text("After each refresh, on Wi-Fi, Quiosc loads the top stories on Today that open as a web page, with your logins, and keeps a copy on this phone so they open instantly and offline. A paper is saved only after you have opened one of its stories here once, so you can log in and answer its cookie question first. Guardian and Ara stories with text are always offline. Copies are deleted with the story after 14 days, or when you turn this off.")
         }
         .onChange(of: prefetchEnabled) { _, on in
             if on {
