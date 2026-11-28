@@ -43,7 +43,7 @@ struct LimitsView: View {
     private var accessSection: some View {
         Section("Screen Time access") {
             LabeledContent("Status", value: authorizationText)
-            if limits.authorization != .approved {
+            if !limits.isAuthorized {
                 Button("Allow Screen Time access") {
                     Task { await limits.requestAuthorization() }
                 }
@@ -54,7 +54,7 @@ struct LimitsView: View {
     private var appsSection: some View {
         Section {
             Button(limits.hasSelection ? "Change apps" : "Choose apps") { showPicker = true }
-                .disabled(limits.authorization != .approved)
+                .disabled(!limits.isAuthorized)
             ForEach(Array(limits.selection.applicationTokens), id: \.self) { token in
                 Label(token)
             }
@@ -113,7 +113,7 @@ struct LimitsView: View {
                     if on { Task { await limits.turnOn() } } else { limits.turnOff() }
                 }
             ))
-            .disabled(limits.authorization != .approved || !limits.hasSelection)
+            .disabled(!limits.isAuthorized || !limits.hasSelection)
         } footer: {
             Text("This is Quiosc’s own budget. It cannot see or replace the limits in Settings › Screen Time. Turn those off for the same apps, or set Quiosc a few minutes lower so its shield comes first.")
         }
@@ -195,6 +195,7 @@ struct LimitsView: View {
     private var authorizationText: String {
         switch limits.authorization {
         case .approved: "Allowed"
+        case .approvedWithDataAccess: "Allowed"
         case .denied: "Denied"
         case .notDetermined: "Not asked yet"
         @unknown default: "Unknown"
