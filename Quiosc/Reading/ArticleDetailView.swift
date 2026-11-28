@@ -47,7 +47,7 @@ struct ArticleDetailView: View {
             PublisherWebView(
                 url: url,
                 archiveFile: ArticleArchive.existingFile(for: article),
-                onLiveLoadFinished: archiveAfterVisit
+                onLeaveLivePage: archiveOnLeave
             )
             .ignoresSafeArea(edges: .bottom)
         } else {
@@ -55,11 +55,20 @@ struct ArticleDetailView: View {
         }
     }
 
-    /// No archive yet: save this visit so the next open is instant and offline.
-    private func archiveAfterVisit(_ webView: WKWebView) {
-        guard PrefetchSettings.enabled, ArticleArchive.existingFile(for: article) == nil else { return }
+    /// Leaving a live page: the owner has now opened this site in Quiosc, so
+    /// its stories may be prefetched. Save this visit (cookie banner already
+    /// answered) so the next open is instant and offline.
+    private func archiveOnLeave(_ webView: WKWebView) {
+        if let url = article.url {
+            // Static, not @EnvironmentObject: this runs as the view is torn down.
+            ArchivePrefetcher.current?.siteWasOpened(url)
+        }
+        guard PrefetchSettings.enabled,
+              webView.url.flatMap(PrefetchSettings.siteKey) == article.url.flatMap(PrefetchSettings.siteKey)
+        else { return }
         let article = article
         webView.createWebArchiveData { result in
+            _ = webView // keep the view alive until the archive is written
             guard case .success(let data) = result, !data.isEmpty else { return }
             Task { @MainActor in
                 try? ArticleArchive.write(data, for: article)

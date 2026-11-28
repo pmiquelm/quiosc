@@ -29,6 +29,38 @@ enum PrefetchSettings {
     static var allowCellular: Bool {
         UserDefaults.standard.bool(forKey: cellularKey)
     }
+
+    // MARK: Sites the owner has opened
+
+    /// A site is prefetched only after the owner has opened one of its stories
+    /// live in Quiosc: that is where they answer its cookie question and log
+    /// in. Before that, a saved copy would freeze the banner (or a paywall) in.
+    static let readySitesKey = "prefetch.readySites"
+
+    /// "www.nytimes.com" and "nytimes.com" are the same site.
+    static func siteKey(_ url: URL) -> String? {
+        guard var host = url.host?.lowercased() else { return nil }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        return host
+    }
+
+    static var readySites: Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: readySitesKey) ?? [])
+    }
+
+    /// True when the site was not ready before.
+    @discardableResult
+    static func markReady(_ site: String) -> Bool {
+        var sites = readySites
+        guard sites.insert(site).inserted else { return false }
+        UserDefaults.standard.set(Array(sites).sorted(), forKey: readySitesKey)
+        return true
+    }
+
+    /// Bumped when old archives must be thrown away. v2: build 4's archives
+    /// were taken before the cookie banner was answered.
+    static let archiveVersionKey = "prefetch.archiveVersion"
+    static let archiveVersion = 2
 }
 
 /// On-disk web archives of logged-in publisher pages. The bytes live in
@@ -111,6 +143,26 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         super.init()
         pathMonitor.start(queue: DispatchQueue(label: "com.miquelmir.quiosc.prefetch.path"))
         Self.current = self
+        let defaults = UserDefaults.standard
+        if defaults.integer(forKey: PrefetchSettings.archiveVersionKey) < PrefetchSettings.archiveVersion {
+            clearAll()
+            defaults.set(PrefetchSettings.archiveVersion, forKey: PrefetchSettings.archiveVersionKey)
+        }
+    }
+
+    /// The owner left a live story. The first time for a site, drop any copy
+    /// of that site saved before (banner and all) and prefetch it again.
+    func siteWasOpened(_ url: URL) {
+        guard let site = PrefetchSettings.siteKey(url), PrefetchSettings.markReady(site) else { return }
+        let descriptor = FetchDescriptor<Article>(predicate: #Predicate { $0.archivePath != nil })
+        for article in (try? context.fetch(descriptor)) ?? [] {
+            guard let path = article.archivePath,
+                  article.url.flatMap(PrefetchSettings.siteKey) == site else { continue }
+            ArticleArchive.remove(relativePath: path)
+            article.archivePath = nil
+        }
+        try? context.save()
+        Task { await run() }
     }
 
     private var context: ModelContext { container.mainContext }
@@ -141,7 +193,9 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
                 if await archive(article) { saved += 1 } else { failed += 1 }
             }
             let onPhone = onPhoneCount(limit: PrefetchSettings.count)
-            lastSummary = "\(onPhone) of the top \(PrefetchSettings.count) stories are on this phone."
+            lastSummary = PrefetchSettings.readySites.isEmpty
+                ? "Open a story from each paper once to start saving its top stories."
+                : "\(onPhone) of the top \(PrefetchSettings.count) stories are on this phone."
             Logger.reading.info("prefetch: saved \(saved), failed \(failed), on phone \(onPhone)")
         } while rerunRequested && canContinue()
     }
@@ -167,7 +221,10 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         topWebStories(limit: limit).filter { ArticleArchive.existingFile(for: $0) != nil }.count
     }
 
+    /// Counted down Today among sites the owner has opened, so N is not spent
+    /// on papers that would only save a cookie banner.
     private func topWebStories(limit: Int) -> [Article] {
+        let ready = PrefetchSettings.readySites
         var descriptor = FetchDescriptor<Article>(
             predicate: #Predicate { $0.isHiddenByDefault == false },
             sortBy: Article.newestFirst
@@ -176,7 +233,12 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         let rows = (try? context.fetch(descriptor)) ?? []
         return Array(
             rows.lazy
-                .filter { $0.nativeBodyHTML == nil && $0.url?.scheme == "https" }
+                .filter { article in
+                    guard article.nativeBodyHTML == nil,
+                          let url = article.url, url.scheme == "https",
+                          let site = PrefetchSettings.siteKey(url) else { return false }
+                    return ready.contains(site)
+                }
                 .prefix(limit)
         )
     }
