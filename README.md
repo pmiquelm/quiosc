@@ -121,6 +121,7 @@ If Screen Time access stays "Not asked yet" after you tap Allow, the Family Cont
 | Mentions `Family Controls` / `com.apple.developer.family-controls` and a provisioning profile | Apple hasn't approved distribution yet | Wait for step 3, then run again |
 | `No suitable application records were found` | No app in App Store Connect | Step 4; the bundle ID must be exactly `com.miquelmir.quiosc` |
 | `Authentication failed` / `401` | API key secrets are wrong | Check Key ID and Issuer ID; paste the whole `.p8` again |
+| `90474` … `support iPad multitasking` | The build came out iPhone + iPad | Every target in `project.yml` must keep `TARGETED_DEVICE_FAMILY: "1"` |
 | Anything about App Groups | Group not attached to all four App IDs | Step 2, the **Configure** part |
 
 ## Where this departs from DESIGN.md (and why)
