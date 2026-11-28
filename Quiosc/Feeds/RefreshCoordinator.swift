@@ -16,6 +16,10 @@ final class RefreshCoordinator: ObservableObject {
     @Published private(set) var isRefreshing = false
     @Published private(set) var lastAttemptAt: Date?
 
+    /// Runs after each full refresh without holding the pull-to-refresh
+    /// spinner. The app sets it to start the top-stories prefetch.
+    var onRefreshFinished: (@MainActor () async -> Void)?
+
     let container: ModelContainer
     private let session: URLSession
 
@@ -41,6 +45,9 @@ final class RefreshCoordinator: ObservableObject {
             Logger.refresh.error("seed failed: \(String(describing: type(of: error)), privacy: .public)")
         }
         await refresh(using: makeSources())
+        if let hook = onRefreshFinished {
+            Task { await hook() }
+        }
     }
 
     func makeSources() -> [any ArticleSource] {
@@ -154,6 +161,13 @@ final class RefreshCoordinator: ObservableObject {
     func prune(now: Date = Date()) {
         let cutoff = Self.retentionCutoff(now: now)
         do {
+            // Archives go with their rows.
+            let doomed = try context.fetch(FetchDescriptor<Article>(predicate: #Predicate<Article> {
+                !$0.isSaved && $0.publishedAt < cutoff && $0.archivePath != nil
+            }))
+            for article in doomed {
+                if let path = article.archivePath { ArticleArchive.remove(relativePath: path) }
+            }
             try context.delete(model: Article.self, where: #Predicate<Article> {
                 !$0.isSaved && $0.publishedAt < cutoff
             })

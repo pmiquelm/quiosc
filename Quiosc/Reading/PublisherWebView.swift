@@ -8,6 +8,10 @@ import WebKit
 /// user-agent spoof, no scraping of the page.
 struct PublisherWebView: View {
     let url: URL
+    /// A saved web archive of this page. Opened from disk instead of the network.
+    var archiveFile: URL? = nil
+    /// Called once, after the live page (not an archive) first finishes loading.
+    var onLiveLoadFinished: ((WKWebView) -> Void)? = nil
 
     @State private var progress: Double = 0
     @State private var failed = false
@@ -16,6 +20,8 @@ struct PublisherWebView: View {
     var body: some View {
         PublisherWebViewRepresentable(
             url: url,
+            archiveFile: archiveFile,
+            onLiveLoadFinished: onLiveLoadFinished,
             onProgress: { progress = $0 },
             onFailure: { failed = true }
         )
@@ -46,11 +52,13 @@ struct PublisherWebView: View {
 
 private struct PublisherWebViewRepresentable: UIViewRepresentable {
     let url: URL
+    let archiveFile: URL?
+    let onLiveLoadFinished: ((WKWebView) -> Void)?
     let onProgress: (Double) -> Void
     let onFailure: () -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onProgress: onProgress, onFailure: onFailure)
+        Coordinator(onProgress: onProgress, onFailure: onFailure, onLiveLoadFinished: onLiveLoadFinished)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -61,23 +69,38 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         context.coordinator.observe(view)
-        view.load(URLRequest(url: url))
+        if let archiveFile, let data = try? Data(contentsOf: archiveFile) {
+            context.coordinator.isArchive = true
+            view.load(data, mimeType: ArticleArchive.mimeType, characterEncodingName: "utf-8", baseURL: url)
+        } else {
+            view.load(URLRequest(url: url))
+        }
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
         context.coordinator.onProgress = onProgress
         context.coordinator.onFailure = onFailure
+        context.coordinator.onLiveLoadFinished = onLiveLoadFinished
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var onProgress: (Double) -> Void
         var onFailure: () -> Void
+        var onLiveLoadFinished: ((WKWebView) -> Void)?
+        var isArchive = false
+        private var mainFrameFailed = false
+        private var reportedFinish = false
         private var progressObservation: NSKeyValueObservation?
 
-        init(onProgress: @escaping (Double) -> Void, onFailure: @escaping () -> Void) {
+        init(
+            onProgress: @escaping (Double) -> Void,
+            onFailure: @escaping () -> Void,
+            onLiveLoadFinished: ((WKWebView) -> Void)?
+        ) {
             self.onProgress = onProgress
             self.onFailure = onFailure
+            self.onLiveLoadFinished = onLiveLoadFinished
         }
 
         func observe(_ view: WKWebView) {
@@ -103,9 +126,17 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
             if navigationResponse.isForMainFrame,
                let http = navigationResponse.response as? HTTPURLResponse,
                http.statusCode >= 400 {
+                mainFrameFailed = true
                 onFailure()
             }
             decisionHandler(.allow)
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            // Only the first page of a live visit: the story itself, not a link followed from it.
+            guard !isArchive, !mainFrameFailed, !reportedFinish else { return }
+            reportedFinish = true
+            onLiveLoadFinished?(webView)
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
