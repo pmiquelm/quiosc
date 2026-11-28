@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct ArticleRow: View {
     let article: Article
@@ -62,10 +63,10 @@ struct ArticleRow: View {
 }
 
 extension View {
-    /// Swipe left on a row to save or unsave it without opening the story.
+    /// Swipe right on a row to save or unsave it without opening the story.
     /// Same `isSaved` flag as the reader's bookmark button.
     func saveSwipeAction(for article: Article) -> some View {
-        swipeActions(edge: .trailing, allowsFullSwipe: true) {
+        swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
                 withAnimation { article.isSaved.toggle() }
             } label: {
@@ -91,14 +92,27 @@ struct SourceBadge: View {
             .foregroundStyle(tint)
     }
 
+    /// House colours in light mode; lighter versions in dark mode, where the
+    /// near-black NYT / New Yorker and the Guardian navy would vanish.
     private var tint: Color {
         switch publication {
-        case .economist: Color(red: 0.89, green: 0.07, blue: 0.04)
-        case .newYorker: Color(white: 0.2)
-        case .nyt: Color(white: 0.1)
-        case .guardian: Color(red: 0.02, green: 0.16, blue: 0.39)
-        case .ara: Color(red: 0.80, green: 0.10, blue: 0.20)
+        case .economist: .adaptive(light: (0.89, 0.07, 0.04), dark: (1.00, 0.42, 0.36))
+        case .newYorker: .adaptive(light: (0.20, 0.20, 0.20), dark: (0.88, 0.88, 0.88))
+        case .nyt: .adaptive(light: (0.10, 0.10, 0.10), dark: (0.94, 0.94, 0.94))
+        case .guardian: .adaptive(light: (0.02, 0.16, 0.39), dark: (0.48, 0.68, 1.00))
+        case .ara: .adaptive(light: (0.80, 0.10, 0.20), dark: (1.00, 0.45, 0.50))
         case nil: .secondary
         }
+    }
+}
+
+private extension Color {
+    typealias RGB = (Double, Double, Double)
+
+    static func adaptive(light: RGB, dark: RGB) -> Color {
+        Color(uiColor: UIColor { traits in
+            let c = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
+        })
     }
 }
