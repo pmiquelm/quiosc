@@ -226,8 +226,10 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
     /// on papers that would only save a cookie banner.
     private func topWebStories(limit: Int) -> [Article] {
         let ready = PrefetchSettings.readySites
+        let disabled = Set(((try? context.fetch(FetchDescriptor<FeedSource>())) ?? []).filter { !$0.enabled }.map(\.url))
+        let filter = FilterSettings.current(disabledSources: disabled)
+        let now = Date()
         var descriptor = FetchDescriptor<Article>(
-            predicate: #Predicate { $0.isHiddenByDefault == false },
             sortBy: Article.newestFirst
         )
         descriptor.fetchLimit = 400
@@ -235,7 +237,8 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         return Array(
             rows.lazy
                 .filter { article in
-                    guard article.nativeBodyHTML == nil,
+                    guard filter.allows(article, in: .today, now: now),
+                          article.nativeBodyHTML == nil,
                           let url = article.url, url.scheme == "https",
                           let site = PrefetchSettings.siteKey(url) else { return false }
                     return ready.contains(site)

@@ -8,44 +8,154 @@ struct FeedDefinition: Equatable {
     /// Chip on rows from this feed; nil for a front page.
     var chip: String?
     var enabledByDefault: Bool
+    /// False for feeds added 2026-11-28 without a re-GET (the build machine
+    /// could not reach the publishers). Off by default; Settings shows each
+    /// one's live status after the owner turns it on and it refreshes.
+    var verified: Bool = true
 }
 
-/// Default catalog. Every URL here was re-fetched on 2026-11-02 and returned
-/// RSS 2.0 with items that are articles from that section. Publishers change
-/// feeds: re-GET before changing this list, and never replace a dead feed
-/// with a guessed URL.
+/// Default catalog. The `verified` URLs were re-fetched on 2026-11-02 and
+/// returned RSS 2.0 with items that are articles from that section. The
+/// unverified ones follow the same publisher's URL pattern and are off by
+/// default: if one fails, Settings and Papers show its error; delete it here
+/// rather than guess a replacement.
 ///
 /// Deliberately absent: economist.com/latest (overlaps sections, huge
 /// backlog), economist.com/the-world-this-week (not the paper), Ara's
-/// numeric climate feed, and Ara sections that were not individually checked.
+/// numeric climate feed.
 enum FeedCatalog {
+    private static func economist(_ slug: String, _ name: String, on: Bool = false, verified: Bool = false) -> FeedDefinition {
+        .init(url: "https://www.economist.com/\(slug)/rss.xml", publication: .economist, sectionName: name, chip: name, enabledByDefault: on, verified: verified)
+    }
+
+    private static func newYorker(_ path: String, _ name: String, on: Bool = false, verified: Bool = false) -> FeedDefinition {
+        // No chip: the row's section comes from the item's own category.
+        .init(url: "https://www.newyorker.com/feed/\(path)", publication: .newYorker, sectionName: name, chip: nil, enabledByDefault: on, verified: verified)
+    }
+
+    private static func nyt(_ name: String, _ label: String, chip: String?, on: Bool = false, verified: Bool = false) -> FeedDefinition {
+        .init(url: "https://rss.nytimes.com/services/xml/rss/nyt/\(name).xml", publication: .nyt, sectionName: label, chip: chip, enabledByDefault: on, verified: verified)
+    }
+
+    private static func guardian(_ path: String, _ name: String, chip: String?, on: Bool = false, verified: Bool = false) -> FeedDefinition {
+        .init(url: "https://www.theguardian.com/\(path)/rss", publication: .guardian, sectionName: name, chip: chip, enabledByDefault: on, verified: verified)
+    }
+
+    private static func ara(_ slug: String, _ name: String, chip: String?, on: Bool = false, verified: Bool = false) -> FeedDefinition {
+        .init(url: "https://www.ara.cat/rss/\(slug)/", publication: .ara, sectionName: name, chip: chip, enabledByDefault: on, verified: verified)
+    }
+
     static let defaults: [FeedDefinition] = [
         // The Economist
-        .init(url: "https://www.economist.com/leaders/rss.xml", publication: .economist, sectionName: "Leaders", chip: "Leaders", enabledByDefault: true),
-        .init(url: "https://www.economist.com/briefing/rss.xml", publication: .economist, sectionName: "Briefing", chip: "Briefing", enabledByDefault: true),
-        .init(url: "https://www.economist.com/finance-and-economics/rss.xml", publication: .economist, sectionName: "Finance & economics", chip: "Finance & economics", enabledByDefault: true),
-        .init(url: "https://www.economist.com/europe/rss.xml", publication: .economist, sectionName: "Europe", chip: "Europe", enabledByDefault: true),
-        // The New Yorker (hide list in NewYorkerFilter)
-        .init(url: "https://www.newyorker.com/feed/everything", publication: .newYorker, sectionName: "Everything", chip: nil, enabledByDefault: true),
+        economist("leaders", "Leaders", on: true, verified: true),
+        economist("briefing", "Briefing", on: true, verified: true),
+        economist("united-states", "United States"),
+        economist("the-americas", "The Americas"),
+        economist("asia", "Asia"),
+        economist("china", "China"),
+        economist("middle-east-and-africa", "Middle East & Africa"),
+        economist("europe", "Europe", on: true, verified: true),
+        economist("britain", "Britain"),
+        economist("international", "International"),
+        economist("business", "Business"),
+        economist("finance-and-economics", "Finance & economics", on: true, verified: true),
+        economist("science-and-technology", "Science & technology"),
+        economist("culture", "Culture"),
+        economist("graphic-detail", "Graphic detail"),
+        economist("by-invitation", "By Invitation"),
+        economist("special-report", "Special reports"),
+        economist("obituary", "Obituary"),
+        // The New Yorker (hide list in NewYorkerFilter applies to every feed)
+        newYorker("everything", "Everything", on: true, verified: true),
+        newYorker("news", "News"),
+        newYorker("news/daily-comment", "Daily Comment"),
+        newYorker("culture", "Culture"),
+        newYorker("books", "Books"),
+        newYorker("tech", "Tech"),
+        newYorker("magazine/rss", "This week’s magazine"),
+        newYorker("humor", "Humor"),
+        newYorker("cartoons/daily-cartoon", "Daily Cartoon"),
         // The New York Times
-        .init(url: "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml", publication: .nyt, sectionName: "Home Page", chip: nil, enabledByDefault: true),
-        .init(url: "https://rss.nytimes.com/services/xml/rss/nyt/World.xml", publication: .nyt, sectionName: "World", chip: "World", enabledByDefault: true),
-        .init(url: "https://rss.nytimes.com/services/xml/rss/nyt/Opinion.xml", publication: .nyt, sectionName: "Opinion", chip: "Opinion", enabledByDefault: true),
-        .init(url: "https://rss.nytimes.com/services/xml/rss/nyt/US.xml", publication: .nyt, sectionName: "U.S.", chip: "U.S.", enabledByDefault: false),
+        nyt("HomePage", "Home Page", chip: nil, on: true, verified: true),
+        nyt("World", "World", chip: "World", on: true, verified: true),
+        nyt("Africa", "Africa", chip: "Africa"),
+        nyt("Americas", "Americas", chip: "Americas"),
+        nyt("AsiaPacific", "Asia Pacific", chip: "Asia"),
+        nyt("Europe", "Europe", chip: "Europe"),
+        nyt("MiddleEast", "Middle East", chip: "Middle East"),
+        nyt("US", "U.S.", chip: "U.S.", verified: true),
+        nyt("Politics", "Politics", chip: "Politics"),
+        nyt("NYRegion", "New York", chip: "N.Y."),
+        nyt("Business", "Business", chip: "Business"),
+        nyt("Economy", "Economy", chip: "Economy"),
+        nyt("Technology", "Technology", chip: "Tech"),
+        nyt("Science", "Science", chip: "Science"),
+        nyt("Climate", "Climate", chip: "Climate"),
+        nyt("Health", "Health", chip: "Health"),
+        nyt("Well", "Well", chip: "Well"),
+        nyt("Upshot", "The Upshot", chip: "Upshot"),
+        nyt("Opinion", "Opinion", chip: "Opinion", on: true, verified: true),
+        nyt("Arts", "Arts", chip: "Arts"),
+        nyt("Books", "Books", chip: "Books"),
+        nyt("Movies", "Movies", chip: "Movies"),
+        nyt("Theater", "Theater", chip: "Theater"),
+        nyt("FashionandStyle", "Style", chip: "Style"),
+        nyt("DiningandWine", "Food", chip: "Food"),
+        nyt("Travel", "Travel", chip: "Travel"),
+        nyt("Magazine", "Magazine", chip: "Magazine"),
+        nyt("Sports", "Sports", chip: "Sports"),
+        nyt("Obituaries", "Obituaries", chip: "Obituaries"),
+        nyt("MostViewed", "Most popular", chip: nil),
         // The Guardian
-        .init(url: "https://www.theguardian.com/international/rss", publication: .guardian, sectionName: "International", chip: nil, enabledByDefault: true),
-        .init(url: "https://www.theguardian.com/world/rss", publication: .guardian, sectionName: "World", chip: "World", enabledByDefault: true),
-        .init(url: "https://www.theguardian.com/uk-news/rss", publication: .guardian, sectionName: "UK", chip: "UK", enabledByDefault: true),
-        .init(url: "https://www.theguardian.com/us-news/rss", publication: .guardian, sectionName: "US", chip: "US", enabledByDefault: true),
-        .init(url: "https://www.theguardian.com/commentisfree/rss", publication: .guardian, sectionName: "Opinion", chip: "Opinion", enabledByDefault: true),
+        guardian("international", "International", chip: nil, on: true, verified: true),
+        guardian("world", "World", chip: "World", on: true, verified: true),
+        guardian("world/europe-news", "Europe", chip: "Europe"),
+        guardian("uk-news", "UK", chip: "UK", on: true, verified: true),
+        guardian("us-news", "US", chip: "US", on: true, verified: true),
+        guardian("australia-news", "Australia", chip: "Australia"),
+        guardian("politics", "UK politics", chip: "Politics"),
+        guardian("global-development", "Global development", chip: "Development"),
+        guardian("commentisfree", "Opinion", chip: "Opinion", on: true, verified: true),
+        guardian("news/series/the-long-read", "The long read", chip: "Long read"),
+        guardian("environment", "Environment", chip: "Environment"),
+        guardian("business", "Business", chip: "Business"),
+        guardian("money", "Money", chip: "Money"),
+        guardian("technology", "Technology", chip: "Tech"),
+        guardian("science", "Science", chip: "Science"),
+        guardian("society", "Society", chip: "Society"),
+        guardian("education", "Education", chip: "Education"),
+        guardian("law", "Law", chip: "Law"),
+        guardian("media", "Media", chip: "Media"),
+        guardian("culture", "Culture", chip: "Culture"),
+        guardian("books", "Books", chip: "Books"),
+        guardian("film", "Film", chip: "Film"),
+        guardian("music", "Music", chip: "Music"),
+        guardian("tv-and-radio", "TV & radio", chip: "TV"),
+        guardian("artanddesign", "Art & design", chip: "Art"),
+        guardian("stage", "Stage", chip: "Stage"),
+        guardian("lifeandstyle", "Life & style", chip: "Life"),
+        guardian("food", "Food", chip: "Food"),
+        guardian("travel", "Travel", chip: "Travel"),
+        guardian("sport", "Sport", chip: "Sport"),
+        guardian("football", "Football", chip: "Football"),
         // Ara
-        .init(url: "https://www.ara.cat/rss/latest/", publication: .ara, sectionName: "Últimes", chip: nil, enabledByDefault: true),
-        .init(url: "https://www.ara.cat/rss/internacional/", publication: .ara, sectionName: "Internacional", chip: "Internacional", enabledByDefault: true),
-        .init(url: "https://www.ara.cat/rss/politica/", publication: .ara, sectionName: "Política", chip: "Política", enabledByDefault: true),
-        .init(url: "https://www.ara.cat/rss/economia/", publication: .ara, sectionName: "Economia", chip: "Economia", enabledByDefault: true),
-        .init(url: "https://www.ara.cat/rss/opinio/", publication: .ara, sectionName: "Opinió", chip: "Opinió", enabledByDefault: true),
-        .init(url: "https://www.ara.cat/rss/cultura/", publication: .ara, sectionName: "Cultura", chip: "Cultura", enabledByDefault: true),
+        ara("latest", "Últimes", chip: nil, on: true, verified: true),
+        ara("internacional", "Internacional", chip: "Internacional", on: true, verified: true),
+        ara("politica", "Política", chip: "Política", on: true, verified: true),
+        ara("economia", "Economia", chip: "Economia", on: true, verified: true),
+        ara("societat", "Societat", chip: "Societat"),
+        ara("opinio", "Opinió", chip: "Opinió", on: true, verified: true),
+        ara("cultura", "Cultura", chip: "Cultura", on: true, verified: true),
+        ara("llegim", "Llegim", chip: "Llegim"),
+        ara("media", "Mèdia", chip: "Mèdia"),
+        ara("estils", "Estils", chip: "Estils"),
+        ara("criatures", "Criatures", chip: "Criatures"),
+        ara("esports", "Esports", chip: "Esports"),
     ]
+
+    static func definition(for url: String) -> FeedDefinition? {
+        defaults.first { $0.url == url }
+    }
 
     /// Guardian section ids for the keyed search: the enabled Guardian section
     /// feeds, minus `international` (it has no confirmed section id).
@@ -59,19 +169,28 @@ enum FeedCatalog {
         }
     }
 
-    /// Inserts catalog rows that are missing. Never re-enables a row the owner turned off.
+    /// Inserts catalog rows that are missing and keeps names and order in
+    /// step with the catalog. Never changes `enabled` on an existing row:
+    /// that is the owner's choice.
     @MainActor
     static func seed(into context: ModelContext) throws {
-        let existing = Set(try context.fetch(FetchDescriptor<FeedSource>()).map(\.url))
-        for (index, def) in defaults.enumerated() where !existing.contains(def.url) {
-            context.insert(FeedSource(
-                url: def.url,
-                publicationRaw: def.publication.rawValue,
-                sectionName: def.sectionName,
-                chip: def.chip,
-                enabled: def.enabledByDefault,
-                sortOrder: index
-            ))
+        let rows = try context.fetch(FetchDescriptor<FeedSource>())
+        let existing = Dictionary(rows.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
+        for (index, def) in defaults.enumerated() {
+            if let row = existing[def.url] {
+                if row.sortOrder != index { row.sortOrder = index }
+                if row.sectionName != def.sectionName { row.sectionName = def.sectionName }
+                if row.chip != def.chip { row.chip = def.chip }
+            } else {
+                context.insert(FeedSource(
+                    url: def.url,
+                    publicationRaw: def.publication.rawValue,
+                    sectionName: def.sectionName,
+                    chip: def.chip,
+                    enabled: def.enabledByDefault,
+                    sortOrder: index
+                ))
+            }
         }
         if context.hasChanges { try context.save() }
     }

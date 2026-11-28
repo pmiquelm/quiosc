@@ -417,7 +417,7 @@ Two stores, because two kinds of article exist:
 | Text we are allowed to keep | Guardian, when a key returned `body`. Ara, from the RSS `description`. | The native reader opens from SwiftData. No network. This covers every item still inside the 14-day window, not only the first N. |
 | Logged-in page | Times, Economist, New Yorker, and La Vanguardia if it is added. Guardian or Ara when the body column is empty. | After the owner has logged in for that site, Quiosc loads the first N of these URLs itself and saves a web archive. A tap opens the archive from disk. |
 
-N defaults to 15, counted down the Today list, skipping rows that already have a native body. The stepper lives in Limits, from 5 to 40. Per paper is the wrong cut: the owner reads Today.
+N defaults to 15, counted down the Today list, skipping rows that already have a native body. The stepper lives in Settings › Reading offline, from 5 to 40. N is counted down Today after the owner's filters. Per paper is the wrong cut: the owner reads Today.
 
 Prefetch runs in the foreground, after a refresh, only on Wi-Fi unless a Limits switch allows cellular. One hidden `WKWebView` at a time, same `WKWebsiteDataStore.default()` as the reader, so the subscriber cookie is sent. When navigation finishes, call `createWebArchiveData` and write the `Data` to a file in the app container, `Caches/archives/<canonical-url-hash>.webarchive`. Store the path on the `Article`. Do not put the bytes in SwiftData. Do not run two of these loads at once. A second one gets the app killed.
 
@@ -776,7 +776,8 @@ Four tabs. No more.
 | Today | All articles, `publishedAt` descending, tie-break `canonicalURL`. Source badge (short name). Unread dot. Section chip if present. Pull to refresh. Filter chip for unread, off by default (read items stay visible). |
 | Papers | Five rows: Economist, New Yorker, New York Times, Guardian, Ara. Push a list filtered to that publication. Same row view as Today. |
 | Saved | `isSaved == true`, same row, newest save or newest published — use published, so it matches the other lists. |
-| Limits | Authorization status, picker, shared vs per-app with the one-sentence description of what a hit shields, minutes, notification permission, pause button and remaining count, the static warning about Settings limits, feature toggle, debug shield, last ring-buffer events. |
+| Settings | Owner decision 2026-11-28: the fourth tab is Settings, not Limits. Papers: per paper, show in Today or not, and a toggle for every section feed in the catalog with its live status (working, not working, not checked yet). Today filters: how many days back, unread only, hide New Yorker extras, muted words and phrases (whole words, ignoring case and accents; they apply on each paper's page too). Reading offline (moved here from Limits). A link to Limits. Filters hide rows in memory; they never delete a row. |
+| Limits (under Settings) | Authorization status, picker, shared vs per-app with the one-sentence description of what a hit shields, minutes, notification permission, pause button and remaining count, the static warning about Settings limits, feature toggle, debug shield, last ring-buffer events. |
 
 Tapping a row marks `isRead = true` and stays inside Quiosc. Guardian or Ara opens the native reader when that body is stored. The Times, the Economist, and the New Yorker open the in-app web view. A toolbar control toggles `isSaved`. There is no Safari button on the row.
 

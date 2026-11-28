@@ -28,10 +28,10 @@ struct RootView: View {
             .tag(AppTab.saved)
 
             NavigationStack {
-                LimitsView()
+                SettingsView()
             }
-            .tabItem { Label("Limits", systemImage: "hourglass") }
-            .tag(AppTab.limits)
+            .tabItem { Label("Settings", systemImage: "gearshape") }
+            .tag(AppTab.settings)
         }
         .task {
             coordinator.prune()
