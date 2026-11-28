@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Named `AppTab`, not `Tab`, so it does not collide with SwiftUI's own `Tab` type (iOS 18 SDK).
 enum AppTab: Hashable {
-    case today, papers, saved, limits
+    case today, papers, saved, settings
 }
 
 @MainActor

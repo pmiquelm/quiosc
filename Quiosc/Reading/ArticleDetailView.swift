@@ -8,6 +8,18 @@ struct ArticleDetailView: View {
     @Bindable var article: Article
     @State private var linkURL: URL?
     @State private var showReader = false
+    @State private var webHandle = WebViewHandle()
+    @State private var readerPage: ReaderExtractor.Page?
+    @State private var extracting = false
+    /// Read once, so saving the place while scrolling does not redraw this view.
+    @State private var startParagraph: Int?
+    @State private var startFraction: Double?
+
+    init(article: Article) {
+        _article = Bindable(article)
+        _startParagraph = State(initialValue: article.readingParagraph)
+        _startFraction = State(initialValue: article.readingFraction)
+    }
 
     var body: some View {
         content
@@ -19,10 +31,11 @@ struct ArticleDetailView: View {
                 if article.url != nil, article.nativeBodyHTML == nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
-                            showReader = true
+                            openReader()
                         } label: {
                             Label("Reader", systemImage: "doc.plaintext")
                         }
+                        .disabled(extracting)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -37,6 +50,21 @@ struct ArticleDetailView: View {
                 if let url = article.url {
                     SafariSheet(url: url, reader: true)
                         .ignoresSafeArea()
+                }
+            }
+            .sheet(item: $readerPage) { page in
+                NavigationStack {
+                    NativeReaderView(html: NativeReaderPage.html(for: article, extracted: page)) { url in
+                        readerPage = nil
+                        if url != article.url { linkURL = url }
+                    }
+                    .ignoresSafeArea(edges: .bottom)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { readerPage = nil }
+                        }
+                    }
                 }
             }
             .navigationDestination(item: $linkURL) { url in
@@ -56,7 +84,11 @@ struct ArticleDetailView: View {
     @ViewBuilder
     private var content: some View {
         if let bodyHTML = article.nativeBodyHTML {
-            NativeReaderView(html: NativeReaderPage.html(for: article, bodyHTML: bodyHTML)) { url in
+            NativeReaderView(
+                html: NativeReaderPage.html(for: article, bodyHTML: bodyHTML),
+                startParagraph: startParagraph,
+                onParagraph: { [article] in article.readingParagraph = $0 }
+            ) { url in
                 linkURL = url
             }
             .ignoresSafeArea(edges: .bottom)
@@ -64,11 +96,33 @@ struct ArticleDetailView: View {
             PublisherWebView(
                 url: url,
                 archiveFile: ArticleArchive.existingFile(for: article),
-                onLeaveLivePage: archiveOnLeave
+                onLeaveLivePage: archiveOnLeave,
+                startFraction: startFraction,
+                onScrollFraction: { [article] in article.readingFraction = $0 },
+                handle: webHandle
             )
             .ignoresSafeArea(edges: .bottom)
         } else {
             ContentUnavailableView("This story has no link", systemImage: "link")
+        }
+    }
+
+    /// PROTOTYPE: Reader on the logged-in page already open here. If the
+    /// page cannot be parsed into a real article, Safari's Reader sheet as before.
+    private func openReader() {
+        guard let webView = webHandle.webView else {
+            showReader = true
+            return
+        }
+        extracting = true
+        Task { @MainActor in
+            let page = await ReaderExtractor.extract(from: webView)
+            extracting = false
+            if let page {
+                readerPage = page
+            } else {
+                showReader = true
+            }
         }
     }
 

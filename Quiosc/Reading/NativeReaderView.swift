@@ -4,12 +4,20 @@ import WebKit
 /// Renders a local HTML document built from a stored, sanitized body.
 /// JavaScript off, `baseURL: nil`, and the view never navigates itself:
 /// every link tap is handed to `onLink`, which opens the in-app web view.
+///
+/// Resume mid-story: the app (not the page; page JavaScript stays off) asks
+/// this local document which paragraph is at the top, and scrolls back to it.
 struct NativeReaderView: UIViewRepresentable {
     let html: String
+    var startParagraph: Int? = nil
+    var onParagraph: ((Int) -> Void)? = nil
     let onLink: (URL) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onLink: onLink)
+        let coordinator = Coordinator(onLink: onLink)
+        coordinator.startParagraph = startParagraph
+        coordinator.onParagraph = onParagraph
+        return coordinator
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -21,6 +29,7 @@ struct NativeReaderView: UIViewRepresentable {
         view.navigationDelegate = context.coordinator
         view.isOpaque = false
         view.backgroundColor = .systemBackground
+        context.coordinator.observe(view)
         view.loadHTMLString(html, baseURL: nil)
         context.coordinator.loadedHTML = html
         return view
@@ -28,18 +37,74 @@ struct NativeReaderView: UIViewRepresentable {
 
     func updateUIView(_ view: WKWebView, context: Context) {
         context.coordinator.onLink = onLink
+        context.coordinator.onParagraph = onParagraph
         if context.coordinator.loadedHTML != html {
             context.coordinator.loadedHTML = html
             view.loadHTMLString(html, baseURL: nil)
         }
     }
 
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        coordinator.saveNow(view)
+    }
+
     final class Coordinator: NSObject, WKNavigationDelegate {
         var onLink: (URL) -> Void
         var loadedHTML = ""
+        var startParagraph: Int?
+        var onParagraph: ((Int) -> Void)?
+        /// Off until the saved paragraph is back on screen.
+        private var recording = false
+        private var restored = false
+        private var lastParagraph: Int?
+        private var saveTask: Task<Void, Never>?
+        private var scrollObservation: NSKeyValueObservation?
 
         init(onLink: @escaping (URL) -> Void) {
             self.onLink = onLink
+        }
+
+        func observe(_ view: WKWebView) {
+            scrollObservation = view.scrollView.observe(\.contentOffset, options: [.new]) { [weak self, weak view] _, _ in
+                DispatchQueue.main.async {
+                    guard let self, let view, self.recording else { return }
+                    self.saveTask?.cancel()
+                    self.saveTask = Task { @MainActor [weak self, weak view] in
+                        try? await Task.sleep(for: ReadingPlace.debounce)
+                        guard !Task.isCancelled, let self, let view else { return }
+                        self.measure(view)
+                    }
+                }
+            }
+        }
+
+        private func measure(_ view: WKWebView) {
+            view.evaluateJavaScript(ReadingPlace.topParagraphScript) { [weak self] result, _ in
+                guard let self, let index = (result as? NSNumber)?.intValue else { return }
+                self.lastParagraph = index
+                self.onParagraph?(index)
+            }
+        }
+
+        /// Leaving: the view is going away, so keep the last measured place
+        /// rather than waiting on a script that may never answer.
+        func saveNow(_ view: WKWebView) {
+            guard recording else { return }
+            saveTask?.cancel()
+            if let lastParagraph { onParagraph?(lastParagraph) }
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard !restored else { return }
+            restored = true
+            guard let start = startParagraph, start > 0 else {
+                recording = true
+                return
+            }
+            lastParagraph = start
+            webView.evaluateJavaScript(ReadingPlace.scrollToParagraphScript(start)) { [weak self] _, _ in
+                self?.recording = true
+            }
         }
 
         func webView(
@@ -77,9 +142,43 @@ enum NativeReaderPage {
         default:
             footer = "<a href=\"\(escape(article.canonicalURL))\">Read on the publisher’s site</a>"
         }
-        let lang = publication == .ara ? "ca" : "en"
-        let byline = article.byline.map { "<p class=\"byline\">\(escape($0))</p>" } ?? ""
-        let standfirst = article.standfirst.isEmpty ? "" : "<p class=\"standfirst\">\(escape(article.standfirst))</p>"
+        return document(
+            lang: publication == .ara ? "ca" : "en",
+            source: (publication?.displayName ?? "") + (article.section.map { " · " + $0 } ?? ""),
+            title: article.title,
+            standfirst: article.standfirst,
+            byline: article.byline,
+            bodyHTML: bodyHTML,
+            footer: footer
+        )
+    }
+
+    /// PROTOTYPE: a Reader view of the page open in the in-app web view.
+    static func html(for article: Article, extracted page: ReaderExtractor.Page) -> String {
+        let publication = article.publication
+        return document(
+            lang: publication == .ara ? "ca" : "en",
+            source: page.siteName ?? publication?.displayName ?? "",
+            title: page.title.isEmpty ? article.title : page.title,
+            standfirst: "",
+            byline: page.byline,
+            bodyHTML: page.bodyHTML,
+            footer: "Reader view of the page you have open. Nothing is saved. <a href=\"\(escape(article.canonicalURL))\">Back to the page</a>"
+        )
+    }
+
+    /// `footer` is trusted markup we write; everything else is escaped here.
+    private static func document(
+        lang: String,
+        source: String,
+        title: String,
+        standfirst: String,
+        byline: String?,
+        bodyHTML: String,
+        footer: String
+    ) -> String {
+        let byline = byline.map { "<p class=\"byline\">\(escape($0))</p>" } ?? ""
+        let standfirst = standfirst.isEmpty ? "" : "<p class=\"standfirst\">\(escape(standfirst))</p>"
 
         return """
         <!doctype html>
@@ -105,8 +204,8 @@ enum NativeReaderPage {
         </style>
         </head>
         <body>
-        <p class="source">\(escape(publication?.displayName ?? ""))\(article.section.map { " · " + escape($0) } ?? "")</p>
-        <h1>\(escape(article.title))</h1>
+        <p class="source">\(escape(source))</p>
+        <h1>\(escape(title))</h1>
         \(standfirst)
         \(byline)
         <article>\(bodyHTML)</article>

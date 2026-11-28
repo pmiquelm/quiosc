@@ -28,6 +28,11 @@ targets:
     platform: iOS
     sources:
       - path: Quiosc
+        excludes:
+          - "Resources/Reader/**"
+      # Readability.js is a bundled resource the app reads as text, never compiled.
+      - path: Quiosc/Resources/Reader
+        buildPhase: resources
       - path: Shared
     settings:
       base:

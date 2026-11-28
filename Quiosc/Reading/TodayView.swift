@@ -7,19 +7,35 @@ struct TodayView: View {
     @EnvironmentObject private var coordinator: RefreshCoordinator
     @EnvironmentObject private var limits: LimitsController
 
-    private static let shownByDefault: Predicate<Article> = #Predicate<Article> { $0.isHiddenByDefault == false }
     private static let failing: Predicate<FeedSource> = #Predicate<FeedSource> { $0.enabled == true && $0.lastError != nil }
 
-    @Query(filter: TodayView.shownByDefault, sort: Article.newestFirst)
+    @Query(sort: Article.newestFirst)
     private var articles: [Article]
+
+    @Query private var feeds: [FeedSource]
 
     @Query(filter: TodayView.failing)
     private var failingFeeds: [FeedSource]
 
-    @State private var unreadOnly = false
+    @AppStorage(FilterSettings.unreadOnlyKey) private var unreadOnly = false
+    @AppStorage(FilterSettings.todayExcludedKey) private var excludedRaw = ""
+    @AppStorage(FilterSettings.mutedWordsKey) private var mutedRaw = ""
+    @AppStorage(FilterSettings.todayMaxDaysKey) private var maxDays = FilterSettings.defaultMaxDays
+    @AppStorage(FilterSettings.hideNewYorkerExtrasKey) private var hideNewYorkerExtras = true
 
+    /// Settings › Papers and Today. Read stays visible unless Unread is on.
     private var visible: [Article] {
-        unreadOnly ? articles.filter { !$0.isRead } : articles
+        let filter = StoryFilter(
+            excludedFromToday: FilterSettings.decodePapers(excludedRaw),
+            disabledSources: Set(feeds.filter { !$0.enabled }.map(\.url)),
+            mutedWords: FilterSettings.decodeWords(mutedRaw),
+            todayMaxDays: maxDays,
+            hideNewYorkerExtras: hideNewYorkerExtras
+        )
+        let now = Date()
+        return articles.filter { article in
+            (!unreadOnly || !article.isRead) && filter.allows(article, in: .today, now: now)
+        }
     }
 
     var body: some View {
@@ -39,7 +55,13 @@ struct TodayView: View {
         }
         .listStyle(.plain)
         .overlay {
-            if articles.isEmpty {
+            if visible.isEmpty, !articles.isEmpty {
+                ContentUnavailableView(
+                    unreadOnly ? "All read" : "Nothing matches your filters",
+                    systemImage: "line.3.horizontal.decrease.circle",
+                    description: Text("Change what Today shows in Settings.")
+                )
+            } else if articles.isEmpty {
                 ContentUnavailableView {
                     Label("No papers yet", systemImage: "newspaper")
                 } description: {

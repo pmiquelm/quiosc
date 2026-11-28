@@ -14,6 +14,13 @@ struct PublisherWebView: View {
     /// By then they have answered the site's cookie question and logged in,
     /// so a web archive taken now does not freeze a consent banner into it.
     var onLeaveLivePage: ((WKWebView) -> Void)? = nil
+    /// Resume mid-story: where the owner left this page, 0 to 1. Nil starts at the top.
+    var startFraction: Double? = nil
+    /// Called, debounced, while the owner scrolls the story itself (not a link
+    /// followed from it), and once more on leaving.
+    var onScrollFraction: ((Double) -> Void)? = nil
+    /// Filled with the live web view, for the Reader button.
+    var handle: WebViewHandle? = nil
 
     @State private var progress: Double = 0
     @State private var failed = false
@@ -24,6 +31,9 @@ struct PublisherWebView: View {
             url: url,
             archiveFile: archiveFile,
             onLeaveLivePage: onLeaveLivePage,
+            startFraction: startFraction,
+            onScrollFraction: onScrollFraction,
+            handle: handle,
             onProgress: { progress = $0 },
             onFailure: { failed = true }
         )
@@ -56,11 +66,18 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
     let url: URL
     let archiveFile: URL?
     let onLeaveLivePage: ((WKWebView) -> Void)?
+    let startFraction: Double?
+    let onScrollFraction: ((Double) -> Void)?
+    let handle: WebViewHandle?
     let onProgress: (Double) -> Void
     let onFailure: () -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onProgress: onProgress, onFailure: onFailure, onLeaveLivePage: onLeaveLivePage)
+        let coordinator = Coordinator(onProgress: onProgress, onFailure: onFailure, onLeaveLivePage: onLeaveLivePage)
+        coordinator.storyURL = url
+        coordinator.startFraction = startFraction
+        coordinator.onScrollFraction = onScrollFraction
+        return coordinator
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -71,11 +88,27 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         context.coordinator.observe(view)
-        if let archiveFile, let data = try? Data(contentsOf: archiveFile) {
-            context.coordinator.isArchive = true
-            view.load(data, mimeType: ArticleArchive.mimeType, characterEncodingName: "utf-8", baseURL: url)
+        handle?.webView = view
+        let archiveData = archiveFile.flatMap { try? Data(contentsOf: $0) }
+        context.coordinator.isArchive = archiveData != nil
+        let url = url
+        let load: () -> Void = { [weak view] in
+            guard let view else { return }
+            if let archiveData {
+                view.load(archiveData, mimeType: ArticleArchive.mimeType, characterEncodingName: "utf-8", baseURL: url)
+            } else {
+                view.load(URLRequest(url: url))
+            }
+        }
+        // Ad rules first, so the first paint is already clean.
+        let controller = view.configuration.userContentController
+        if ContentBlocker.installIfReady(in: controller) {
+            load()
         } else {
-            view.load(URLRequest(url: url))
+            Task { @MainActor in
+                await ContentBlocker.install(in: controller)
+                load()
+            }
         }
         return view
     }
@@ -84,9 +117,11 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         context.coordinator.onProgress = onProgress
         context.coordinator.onFailure = onFailure
         context.coordinator.onLeaveLivePage = onLeaveLivePage
+        context.coordinator.onScrollFraction = onScrollFraction
     }
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        coordinator.saveFractionNow(view)
         guard !coordinator.isArchive, coordinator.loadedOK else { return }
         coordinator.onLeaveLivePage?(view)
     }
@@ -100,6 +135,17 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         /// The live page finished loading at least once without an HTTP error.
         private(set) var loadedOK = false
         private var progressObservation: NSKeyValueObservation?
+        private var scrollObservation: NSKeyValueObservation?
+
+        // Resume mid-story
+        var storyURL: URL?
+        var startFraction: Double?
+        var onScrollFraction: ((Double) -> Void)?
+        /// Off until the saved place is back on screen, so the page's own
+        /// first paint at the top does not overwrite it.
+        private var recording = false
+        private var restoreStarted = false
+        private var saveTask: Task<Void, Never>?
 
         init(
             onProgress: @escaping (Double) -> Void,
@@ -115,6 +161,74 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
             progressObservation = view.observe(\.estimatedProgress, options: [.new]) { [weak self] view, _ in
                 let value = view.estimatedProgress
                 DispatchQueue.main.async { self?.onProgress(value) }
+            }
+            scrollObservation = view.scrollView.observe(\.contentOffset, options: [.new]) { [weak self, weak view] scrollView, _ in
+                DispatchQueue.main.async {
+                    guard let self, let view else { return }
+                    // The owner's own scroll ends any restore still in progress.
+                    if scrollView.isTracking || scrollView.isDragging { self.recording = true }
+                    self.scheduleSave(view)
+                }
+            }
+        }
+
+        /// Only the story itself: a link followed from it has its own scroll.
+        private func showsStory(_ view: WKWebView) -> Bool {
+            guard let story = storyURL, let shown = view.url.map(canonicalArticleURL) else { return false }
+            return PrefetchSettings.siteKey(shown) == PrefetchSettings.siteKey(story) && shown.path == story.path
+        }
+
+        private func currentFraction(_ view: WKWebView) -> Double {
+            let scroll = view.scrollView
+            return ReadingPlace.fraction(
+                offsetY: scroll.contentOffset.y + scroll.adjustedContentInset.top,
+                contentHeight: scroll.contentSize.height,
+                viewportHeight: scroll.bounds.height - scroll.adjustedContentInset.top - scroll.adjustedContentInset.bottom
+            )
+        }
+
+        private func scheduleSave(_ view: WKWebView) {
+            guard recording, onScrollFraction != nil else { return }
+            saveTask?.cancel()
+            saveTask = Task { @MainActor [weak self, weak view] in
+                try? await Task.sleep(for: ReadingPlace.debounce)
+                guard !Task.isCancelled, let self, let view else { return }
+                self.saveFractionNow(view)
+            }
+        }
+
+        func saveFractionNow(_ view: WKWebView) {
+            saveTask?.cancel()
+            guard recording, showsStory(view) else { return }
+            onScrollFraction?(currentFraction(view))
+        }
+
+        /// The page keeps growing after `didFinish` (images, lazy sections), so
+        /// re-apply the fraction for a few seconds, then start recording.
+        private func restore(in view: WKWebView) {
+            guard !restoreStarted else { return }
+            restoreStarted = true
+            guard let target = startFraction, target > 0.005, showsStory(view) else {
+                recording = true
+                return
+            }
+            Task { @MainActor [weak self, weak view] in
+                let deadline = ContinuousClock.now + ReadingPlace.webRestoreWindow
+                while ContinuousClock.now < deadline {
+                    guard let self, let view, !self.recording else { return }
+                    let scroll = view.scrollView
+                    let inset = scroll.adjustedContentInset
+                    let y = ReadingPlace.offsetY(
+                        for: target,
+                        contentHeight: scroll.contentSize.height,
+                        viewportHeight: scroll.bounds.height - inset.top - inset.bottom
+                    ) - inset.top
+                    if abs(scroll.contentOffset.y - y) > 2 {
+                        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: y), animated: false)
+                    }
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+                self?.recording = true
             }
         }
 
@@ -142,6 +256,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             if !mainFrameFailed { loadedOK = true }
+            restore(in: webView)
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
