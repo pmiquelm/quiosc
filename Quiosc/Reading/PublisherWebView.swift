@@ -25,6 +25,9 @@ struct PublisherWebView: View {
     @State private var progress: Double = 0
     @State private var failed = false
     @State private var showSafari = false
+    /// Scrolling down hides Quiosc's bar and the site's own sticky header;
+    /// scrolling up, or reaching the top, brings both back.
+    @State private var chromeHidden = false
 
     var body: some View {
         PublisherWebViewRepresentable(
@@ -35,8 +38,12 @@ struct PublisherWebView: View {
             onScrollFraction: onScrollFraction,
             handle: handle,
             onProgress: { progress = $0 },
-            onFailure: { failed = true }
+            onFailure: { failed = true },
+            onChromeHidden: { hidden in
+                withAnimation(.easeInOut(duration: 0.2)) { chromeHidden = hidden }
+            }
         )
+        .toolbar(chromeHidden ? .hidden : .visible, for: .navigationBar)
         .overlay(alignment: .top) {
             if progress > 0, progress < 1 {
                 ProgressView(value: progress)
@@ -71,9 +78,11 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
     let handle: WebViewHandle?
     let onProgress: (Double) -> Void
     let onFailure: () -> Void
+    let onChromeHidden: (Bool) -> Void
 
     func makeCoordinator() -> Coordinator {
         let coordinator = Coordinator(onProgress: onProgress, onFailure: onFailure, onLeaveLivePage: onLeaveLivePage)
+        coordinator.onChromeHidden = onChromeHidden
         coordinator.storyURL = url
         coordinator.startFraction = startFraction
         coordinator.onScrollFraction = onScrollFraction
@@ -102,6 +111,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         }
         // Ad rules first, so the first paint is already clean.
         let controller = view.configuration.userContentController
+        controller.addUserScript(SiteChrome.userScript)
         if ContentBlocker.installIfReady(in: controller) {
             load()
         } else {
@@ -118,11 +128,14 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         context.coordinator.onFailure = onFailure
         context.coordinator.onLeaveLivePage = onLeaveLivePage
         context.coordinator.onScrollFraction = onScrollFraction
+        context.coordinator.onChromeHidden = onChromeHidden
     }
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         coordinator.saveFractionNow(view)
         guard !coordinator.isArchive, coordinator.loadedOK else { return }
+        // Put the site's header back before the web archive is taken.
+        SiteChrome.set(hidden: false, in: view)
         coordinator.onLeaveLivePage?(view)
     }
 
@@ -147,6 +160,13 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         private var restoreStarted = false
         private var saveTask: Task<Void, Never>?
 
+        // Hide bars on scroll
+        var onChromeHidden: ((Bool) -> Void)?
+        private var chromeHidden = false
+        private var lastOffsetY: CGFloat = 0
+        /// Distance scrolled in the current direction.
+        private var travel: CGFloat = 0
+
         init(
             onProgress: @escaping (Double) -> Void,
             onFailure: @escaping () -> Void,
@@ -168,8 +188,42 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
                     // The owner's own scroll ends any restore still in progress.
                     if scrollView.isTracking || scrollView.isDragging { self.recording = true }
                     self.scheduleSave(view)
+                    self.trackChrome(scrollView, in: view)
                 }
             }
+        }
+
+        /// Down hides, up shows, with a little travel first so a wobble does
+        /// nothing. Only the owner's own scroll counts: not the resume, and not
+        /// the jump when the bar's height leaves the layout.
+        private func trackChrome(_ scroll: UIScrollView, in view: WKWebView) {
+            let y = scroll.contentOffset.y + scroll.adjustedContentInset.top
+            defer { lastOffsetY = y }
+            if y <= 8 {
+                travel = 0
+                setChrome(hidden: false, in: view)
+                return
+            }
+            guard scroll.isDragging || scroll.isDecelerating else { return }
+            let maxY = scroll.contentSize.height - scroll.bounds.height
+                + scroll.adjustedContentInset.top + scroll.adjustedContentInset.bottom
+            guard y < maxY else { return } // the bounce at the bottom is not "up"
+            let delta = y - lastOffsetY
+            guard delta != 0 else { return }
+            if (delta > 0) != (travel > 0) { travel = 0 }
+            travel += delta
+            if travel > 24 {
+                setChrome(hidden: true, in: view)
+            } else if travel < -24 {
+                setChrome(hidden: false, in: view)
+            }
+        }
+
+        private func setChrome(hidden: Bool, in view: WKWebView) {
+            guard hidden != chromeHidden else { return }
+            chromeHidden = hidden
+            onChromeHidden?(hidden)
+            SiteChrome.set(hidden: hidden, in: view)
         }
 
         /// Only the story itself: a link followed from it has its own scroll.
@@ -230,6 +284,11 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
                 }
                 self?.recording = true
             }
+        }
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            travel = 0
+            setChrome(hidden: false, in: webView)
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
