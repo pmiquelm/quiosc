@@ -55,18 +55,9 @@ struct PublisherWebView: View {
             }
             .ignoresSafeArea(.container, edges: .top)
         }
-        .overlay(alignment: .top) {
-            // With the bar gone, a strip of bar material keeps the clock and
-            // battery readable over the page.
-            if chromeHidden, !keepsBarVisible {
-                Color.clear
-                    .frame(height: 0)
-                    .background(.bar)
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-            }
-        }
         .toolbar(chromeHidden && !keepsBarVisible ? .hidden : .visible, for: .navigationBar)
+        // Full screen while reading: the clock and battery go with the bar.
+        .statusBarHidden(chromeHidden && !keepsBarVisible)
         .overlay(alignment: .top) {
             if progress > 0, progress < 1 {
                 ProgressView(value: progress)
@@ -441,8 +432,9 @@ struct SafariSheet: UIViewControllerRepresentable {
 /// A web view whose page never moves when Quiosc's bar hides or shows.
 ///
 /// It sits under the bars at one fixed size, and the space the bars cover is
-/// a fixed scroll inset (WebKit also treats it as the obscured area, so the
-/// site's own sticky header sits below Quiosc's bar). The inset is measured
+/// a fixed scroll inset. WebKit is also told that strip is covered
+/// (`obscuredContentInsets`), so the site's own sticky header sits below
+/// Quiosc's bar instead of behind it. The inset is measured
 /// while the bar shows and kept when it hides, so the bar slides over the
 /// page instead of the page moving or re-laying out.
 final class SteadyWebView: WKWebView {
@@ -467,6 +459,10 @@ final class SteadyWebView: WKWebView {
         // The home indicator does not change with the bars.
         let bottom = window?.safeAreaInsets.bottom ?? 0
         let insets = UIEdgeInsets(top: topInset, left: 0, bottom: bottom, right: 0)
+        if #available(iOS 26.0, *) {
+            let covered = UIEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
+            if obscuredContentInsets != covered { obscuredContentInsets = covered }
+        }
         let scroll = scrollView
         guard scroll.contentInset != insets else { return }
         // Only the first measurement, at the top of the page: keep the page's
