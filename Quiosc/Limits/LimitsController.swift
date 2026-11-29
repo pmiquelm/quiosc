@@ -131,6 +131,12 @@ final class LimitsController: ObservableObject {
         if settings.featureEnabled { restartMonitoring() }
     }
 
+    func setMilestoneNotifications(_ on: Bool) {
+        guard on != settings.milestoneNotifications else { return }
+        update { $0.milestoneNotifications = on }
+        if settings.featureEnabled { restartMonitoring() }
+    }
+
     var currentMinutes: Int {
         settings.mode == .shared ? settings.sharedMinutes : settings.perAppMinutes
     }
@@ -158,8 +164,19 @@ final class LimitsController: ObservableObject {
     func restartMonitoring() {
         center.stopMonitoring([.daily])
         do {
-            let events = try MonitoringPlan.events(settings: settings, selection: selection, ordered: store.orderedApps)
-            try center.startMonitoring(.daily, during: Schedules.daily, events: events)
+            let ordered = store.orderedApps
+            let events = try MonitoringPlan.events(settings: settings, selection: selection, ordered: ordered)
+            do {
+                try center.startMonitoring(.daily, during: Schedules.daily, events: events)
+            } catch _ where settings.milestoneNotifications {
+                // The milestones quadruple the event count. If that is what iOS
+                // rejects, keep the shield and drop the heads-up notifications.
+                let budgetsOnly = try MonitoringPlan.events(
+                    settings: settings, selection: selection, ordered: ordered, includeMilestones: false
+                )
+                try center.startMonitoring(.daily, during: Schedules.daily, events: budgetsOnly)
+                store.appendLog(LimitLog.milestonesDropped)
+            }
             store.appendLog(LimitLog.monitoringStarted)
         } catch {
             update { $0.featureEnabled = false }
@@ -255,37 +272,61 @@ enum MonitoringPlan {
     static func events(
         settings: LimitSettings,
         selection: FamilyActivitySelection,
-        ordered: [OrderedAppToken]
+        ordered: [OrderedAppToken],
+        includeMilestones: Bool? = nil
     ) throws -> [DeviceActivityEvent.Name: DeviceActivityEvent] {
         let apps = selection.applicationTokens
         let categories = selection.categoryTokens
         guard !apps.isEmpty || !categories.isEmpty else { throw PlanError.emptySelection }
+        let milestones = includeMilestones ?? settings.milestoneNotifications
+
+        var map: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
+
+        /// The budget event plus, if on, its 25/50/75% milestones on the same apps.
+        func add(
+            _ name: DeviceActivityEvent.Name,
+            scope: UsageMilestones.Scope,
+            applications: Set<ApplicationToken>,
+            categories: Set<ActivityCategoryToken>,
+            minutes: Int
+        ) {
+            var full = DateComponents()
+            full.minute = minutes
+            map[name] = event(applications: applications, categories: categories, threshold: full)
+            guard milestones else { return }
+            for percent in UsageMilestones.percents {
+                let milestone = DeviceActivityEvent.Name(UsageMilestones.eventName(percent: percent, scope: scope))
+                map[milestone] = event(
+                    applications: applications,
+                    categories: categories,
+                    threshold: UsageMilestones.threshold(percent: percent, of: minutes)
+                )
+            }
+        }
 
         switch settings.mode {
         case .shared:
             // One cumulative budget across every picked app and category.
-            return [.sharedBudget: event(applications: apps, categories: categories, minutes: settings.sharedMinutes)]
+            add(.sharedBudget, scope: .shared, applications: apps, categories: categories, minutes: settings.sharedMinutes)
         case .perApp:
-            var map: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
             for record in ordered {
                 guard let token = record.token() else { continue }
-                map[.perApp(digest: record.digest)] = event(applications: [token], categories: [], minutes: settings.perAppMinutes)
+                add(.perApp(digest: record.digest), scope: .app(digest: record.digest),
+                    applications: [token], categories: [], minutes: settings.perAppMinutes)
             }
             // Categories have no per-app number: they stay on .sharedBudget with no apps.
             if !categories.isEmpty {
-                map[.sharedBudget] = event(applications: [], categories: categories, minutes: settings.perAppMinutes)
+                add(.sharedBudget, scope: .shared, applications: [], categories: categories, minutes: settings.perAppMinutes)
             }
-            return map
         }
+        return map
     }
 
     static func event(
         applications: Set<ApplicationToken>,
         categories: Set<ActivityCategoryToken>,
-        minutes: Int
+        threshold: DateComponents
     ) -> DeviceActivityEvent {
-        var threshold = DateComponents()
-        threshold.minute = minutes
         if #available(iOS 17.4, *) {
             // So a budget turned on at noon still counts this morning's use.
             return DeviceActivityEvent(
