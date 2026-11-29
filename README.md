@@ -37,7 +37,7 @@ Both run on GitHub's `xcode-27` machines (macOS 27 with Xcode 27; App Store Conn
 
 **Reading a failed build:** Actions → the red run → the red step shows the compiler errors. The full log is attached at the bottom of the run page as `ci-logs` (or `testflight-logs`).
 
-**Cost:** this is a private repo, and GitHub counts Mac minutes ×10 against the free 2,000 minutes a month. A CI run takes about 2 minutes and a TestFlight run about 5, so that's roughly 100 CI builds a month. Making the repo public would make them free.
+**Cost:** the repo is public, so GitHub's standard Mac runners are free and there's no monthly minute limit. (Larger runners are billed even on public repos; check Settings → Billing if a charge ever appears.) A CI run takes about 2 minutes and a TestFlight run about 5.
 
 ## Getting it on your iPhone: one-time setup
 
