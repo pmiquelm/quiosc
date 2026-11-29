@@ -38,8 +38,8 @@ enum SiteChrome {
       });
       var style = document.createElement('style');
       style.textContent =
-        '[' + BAR + ']{transition:transform .2s ease !important;}' +
-        '[' + HIDDEN + ']{transform:translateY(-120%) !important;}';
+        '[' + BAR + ']{transition:transform .4s cubic-bezier(.25,.1,.25,1),opacity .4s cubic-bezier(.25,.1,.25,1) !important;}' +
+        '[' + HIDDEN + ']{transform:translateY(-100%) !important;opacity:0 !important;}';
       (document.head || document.documentElement).appendChild(style);
 
       var bars = [];

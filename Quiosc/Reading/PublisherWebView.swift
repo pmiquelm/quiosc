@@ -47,7 +47,8 @@ struct PublisherWebView: View {
             onProgress: { progress = $0 },
             onFailure: { failed = true },
             onChromeHidden: { hidden in
-                withAnimation(.easeInOut(duration: 0.2)) { chromeHidden = hidden }
+                // Same length and curve as the site header's slide in SiteChrome.
+                withAnimation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.4)) { chromeHidden = hidden }
             },
             keepsBarVisible: keepsBarVisible,
             onPageStarted: onPageStarted,
@@ -246,9 +247,10 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
             guard delta != 0 else { return }
             if (delta > 0) != (travel > 0) { travel = 0 }
             travel += delta
-            if travel > 24 {
+            // A deliberate scroll, not a nudge: further to hide than to bring back.
+            if travel > 60 {
                 setChrome(hidden: true, in: view)
-            } else if travel < -24 {
+            } else if travel < -40 {
                 setChrome(hidden: false, in: view)
             }
         }
