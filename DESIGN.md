@@ -769,13 +769,14 @@ Document those three steps on the debug screen in one line each.
 
 ### App UI
 
-Four tabs. No more.
+Five tabs. Owner decision 2026-11-29: Usage joins as the fourth, before Settings.
 
 | Tab | Contents |
 |---|---|
 | Today | All articles, `publishedAt` descending, tie-break `canonicalURL`. Source badge (short name). Unread dot. Section chip if present. Pull to refresh. Filter chip for unread, off by default (read items stay visible). |
 | Papers | Five rows: Economist, New Yorker, New York Times, Guardian, Ara. Push a list filtered to that publication. Same row view as Today. |
 | Saved | `isSaved == true`, same row, newest save or newest published — use published, so it matches the other lists. |
+| Usage | Owner request 2026-11-29: a dashboard of what was read. Period (7 days, 30 days, 12 months, all), totals (stories, words, reading time at 230 words a minute), a bar chart per day or per month stacked by paper (stories or words), and a row per paper. A story counts once, the first time it is opened, with every word of its text: the stored body for the Guardian and Ara, the Reader copy of the page for the others (made even with Reader off, not shown). A page with nothing to read adds a story and no words. Kept in `reading-log.json` in Application Support, not in SwiftData, so the 14-day prune does not touch it; the tab has a button to clear it. |
 | Settings | Owner decision 2026-11-28: the fourth tab is Settings, not Limits. Papers: per paper, show in Today or not, and a toggle for every section feed in the catalog with its live status (working, not working, not checked yet). Today filters: how many days back, unread only, hide New Yorker extras, muted words and phrases (whole words, ignoring case and accents; they apply on each paper's page too). Reading offline (moved here from Limits). A link to Limits. Filters hide rows in memory; they never delete a row. |
 | Limits (under Settings) | Authorization status, picker, shared vs per-app with the one-sentence description of what a hit shields, minutes, notification permission, pause button and remaining count, the static warning about Settings limits, feature toggle, debug shield, last ring-buffer events. |
 

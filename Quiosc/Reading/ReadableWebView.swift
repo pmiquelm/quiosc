@@ -102,6 +102,8 @@ struct ReadableWebView: View {
             if on {
                 // Turned on after the page loaded (or after a page with nothing to read): try now.
                 if page == nil, phase == .pageLoaded || phase == .extracted { extract() }
+                // Made with Reader off, for the word count: the page is still playing.
+                if page != nil { handle.webView?.pauseAllMediaPlayback(completionHandler: nil) }
             } else {
                 withAnimation { showNoReader = false }
             }
@@ -136,7 +138,24 @@ struct ReadableWebView: View {
 
     private func pageFinished() {
         phase = .pageLoaded
-        if readerOn { extract() }
+        if readerOn || needsWordCount { extract() }
+    }
+
+    /// The Usage tab counts a web story's words from its Reader copy, so the
+    /// copy is made once even with Reader off (it is not shown then).
+    private var needsWordCount: Bool {
+        guard let article, let story = article.url, let shown = handle.webView?.url else { return false }
+        return isStory(shown, story) && !ReadingLog.shared.hasWords(for: article.canonicalURL)
+    }
+
+    private func isStory(_ shown: URL, _ story: URL) -> Bool {
+        let shown = canonicalArticleURL(shown)
+        return PrefetchSettings.siteKey(shown) == PrefetchSettings.siteKey(story) && shown.path == story.path
+    }
+
+    private func countWords(_ result: ReaderExtractor.Page) {
+        guard let article, let story = article.url, let shown = result.url, isStory(shown, story) else { return }
+        ReadingLog.shared.recordWords(WordCount.inHTML(result.bodyHTML), for: article)
     }
 
     /// The Safari-sheet button on the page itself takes over from here.
@@ -165,9 +184,10 @@ struct ReadableWebView: View {
             guard !Task.isCancelled else { return }
             page = result
             phase = .extracted
-            if result != nil {
+            if let result {
+                countWords(result)
                 // The page keeps running underneath; keep it quiet.
-                webView.pauseAllMediaPlayback(completionHandler: nil)
+                if readerOn { webView.pauseAllMediaPlayback(completionHandler: nil) }
             } else if readerOn {
                 flashNoReader()
             }

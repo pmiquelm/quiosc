@@ -45,6 +45,9 @@ struct ArticleDetailView: View {
             }
             .onAppear {
                 if !article.isRead { article.isRead = true }
+                // Web stories get their word count from ReadableWebView once the page loads.
+                let log = ReadingLog.shared
+                log.recordOpen(article, words: log.hasWords(for: article.canonicalURL) ? nil : article.nativeBodyHTML.map(WordCount.inHTML))
                 // iOS may have purged Caches; forget a path whose file is gone.
                 if article.archivePath != nil, ArticleArchive.existingFile(for: article) == nil {
                     article.archivePath = nil
