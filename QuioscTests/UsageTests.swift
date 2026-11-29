@@ -177,7 +177,13 @@ final class ReadingTrackerScriptTests: XCTestCase {
         (0..<n).map { i in "<p>\(prefix) \(i) has exactly six words</p>" }.joined()
     }
 
-    private let style = "<style>body{margin:0} p{margin:0;height:100px}</style>"
+    /// Like our reader page: one CSS pixel per point. Without the viewport
+    /// tag WebKit lays a page out 980 wide and scales it down, so the window
+    /// would be about 1000 CSS pixels tall rather than 400.
+    private let style = """
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>body{margin:0} p{margin:0;height:100px}</style>
+    """
 
     func testDocumentCountsOnlyTheArticle() async throws {
         let view = await load("""
