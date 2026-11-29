@@ -22,7 +22,7 @@ The code compiles with Xcode 26.6 on GitHub Actions, and all 44 unit tests pass.
 | Ad blocking in the in-app web view and prefetched copies | yes | not yet built |
 | Settings tab: sections per paper, Today filters, muted words | yes | not yet built; most new section feeds not yet checked |
 | Reader switch (prototype): one setting for the whole app, Reader view in place of the web page, better subheadings and captions | yes | not yet seen on a phone |
-| Usage tab: stories and words read, by day/month and by paper | yes | not yet built |
+| Usage tab: stories, words read, time, finished and abandoned, by day/month and by paper | yes | not yet seen on a phone |
 | PRs 8–10, rest | not started | — |
 
 ## How building works

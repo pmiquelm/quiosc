@@ -23,9 +23,12 @@ struct ReadableWebView: View {
     /// Resume mid-story in the Reader view: the paragraph at the top of the screen.
     var startParagraph: Int? = nil
     var onParagraph: ((Int) -> Void)? = nil
+    /// Usage: told which view shows the story, so it can measure words read.
+    var tracker: ReadingTracker? = nil
 
     @AppStorage(ReaderSettings.enabledKey) private var readerOn = false
     @State private var handle = WebViewHandle()
+    @State private var readerHandle = WebViewHandle()
     @State private var phase: Phase = .pageLoading
     @State private var page: ReaderExtractor.Page?
     @State private var extraction: Task<Void, Never>?
@@ -62,7 +65,8 @@ struct ReadableWebView: View {
                 NativeReaderView(
                     html: NativeReaderPage.html(for: page, article: article),
                     startParagraph: startParagraph,
-                    onParagraph: onParagraph
+                    onParagraph: onParagraph,
+                    handle: readerHandle
                 ) { link in
                     linkURL = link
                 }
@@ -108,6 +112,9 @@ struct ReadableWebView: View {
                 withAnimation { showNoReader = false }
             }
         }
+        .onAppear(perform: updateTracker)
+        .onChange(of: page?.id) { _, _ in updateTracker() }
+        .onChange(of: readerOn) { _, _ in updateTracker() }
         .navigationDestination(item: $linkURL) { link in
             ReadableWebView(url: link)
                 .navigationBarTitleDisplayMode(.inline)
@@ -138,14 +145,14 @@ struct ReadableWebView: View {
 
     private func pageFinished() {
         phase = .pageLoaded
-        if readerOn || needsWordCount { extract() }
+        if readerOn || (tracker != nil && isStoryOnScreen) { extract() }
     }
 
-    /// The Usage tab counts a web story's words from its Reader copy, so the
-    /// copy is made once even with Reader off (it is not shown then).
-    private var needsWordCount: Bool {
-        guard let article, let story = article.url, let shown = handle.webView?.url else { return false }
-        return isStory(shown, story) && !ReadingLog.shared.hasWords(for: article.canonicalURL)
+    /// The Usage tab measures words read on the Reader copy of the story, so
+    /// the copy is made even with Reader off (it is not shown then).
+    private var isStoryOnScreen: Bool {
+        guard let story = article?.url, let shown = handle.webView?.url else { return false }
+        return isStory(shown, story)
     }
 
     private func isStory(_ shown: URL, _ story: URL) -> Bool {
@@ -153,9 +160,16 @@ struct ReadableWebView: View {
         return PrefetchSettings.siteKey(shown) == PrefetchSettings.siteKey(story) && shown.path == story.path
     }
 
-    private func countWords(_ result: ReaderExtractor.Page) {
-        guard let article, let story = article.url, let shown = result.url, isStory(shown, story) else { return }
-        ReadingLog.shared.recordWords(WordCount.inHTML(result.bodyHTML), for: article)
+    /// Which view the owner is reading, for the tracker. A page followed from
+    /// the story, in the same view, is not the story and counts no words.
+    private func updateTracker() {
+        guard let tracker else { return }
+        guard let story = article?.url, let page, let shown = page.url, isStory(shown, story) else {
+            // Still watch the view that is on screen, for the idle check.
+            tracker.show(.page(readerOn && page != nil ? readerHandle : handle))
+            return
+        }
+        tracker.show(readerOn ? .document(readerHandle) : .live(handle, page))
     }
 
     /// The Safari-sheet button on the page itself takes over from here.
@@ -184,8 +198,7 @@ struct ReadableWebView: View {
             guard !Task.isCancelled else { return }
             page = result
             phase = .extracted
-            if let result {
-                countWords(result)
+            if result != nil {
                 // The page keeps running underneath; keep it quiet.
                 if readerOn { webView.pauseAllMediaPlayback(completionHandler: nil) }
             } else if readerOn {
