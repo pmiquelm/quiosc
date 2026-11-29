@@ -146,6 +146,8 @@ TestFlight builds expire after 90 days; **Actions → Build → Run workflow** o
 | `Authentication failed` / `401` | API key secrets are wrong | Check Key ID and Issuer ID; paste the whole `.p8` again |
 | `90474` … `support iPad multitasking` | The build came out iPhone + iPad | Every target in `project.yml` must keep `TARGETED_DEVICE_FAMILY: "1"` |
 | Anything about App Groups | Group not attached to all four App IDs | Step 2, the **Configure** part |
+| `Your account has reached the maximum number of certificates` | Old workflows created a development certificate on every run | The workflow no longer does; revoke the old **Apple Development** certificates at developer.apple.com → Certificates if you want them gone |
+| `… is missing the … entitlement` | The archive lost App Groups or Family Controls before signing | Check `CODE_SIGN_ENTITLEMENTS` in `project.yml` for that target |
 
 ## Where this departs from DESIGN.md (and why)
 

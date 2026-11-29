@@ -107,6 +107,10 @@ jobs:
       - name: Pick a build number
         run: .github/scripts/build-number.sh
 
+      # Signed ad hoc ("-"), not with a certificate: a certificate-signed archive makes Xcode create a
+      # new Apple Development certificate on every fresh runner, until the account hits Apple's limit.
+      # The ad hoc signature still carries the entitlements (App Groups, Family Controls), and the
+      # export step re-signs everything with Apple's cloud-managed distribution certificate.
       - name: Archive
         run: |
           mkdir -p build
@@ -117,12 +121,11 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath build/Quiosc.xcarchive \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$ASC_KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-            CODE_SIGN_STYLE=Automatic \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="-" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            PROVISIONING_PROFILE_SPECIFIER="" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             > build/archive.log 2>&1
           status=$?
@@ -130,18 +133,38 @@ jobs:
           [ $status -eq 0 ] || tail -60 build/archive.log
           exit $status
 
+      # Without these, the shield and the shared data silently stop working on the phone.
+      - name: Check the archive kept its entitlements
+        run: |
+          fail=0
+          for b in build/Quiosc.xcarchive/Products/Applications/Quiosc.app \
+                   build/Quiosc.xcarchive/Products/Applications/Quiosc.app/PlugIns/*.appex; do
+            ents="$(codesign -d --entitlements - --xml "$b" 2>/dev/null)"
+            for k in com.apple.developer.family-controls com.apple.security.application-groups; do
+              if ! grep -q "$k" <<<"$ents"; then
+                echo "::error::$(basename "$b") is missing the $k entitlement."
+                fail=1
+              fi
+            done
+            echo "$(basename "$b"): entitlements OK"
+          done
+          exit $fail
+
       - name: Export and upload to TestFlight
         run: |
           set -o pipefail
+          cp ci/ExportOptions.plist "$RUNNER_TEMP/ExportOptions.plist"
+          /usr/libexec/PlistBuddy -c "Add :teamID string $APPLE_TEAM_ID" "$RUNNER_TEMP/ExportOptions.plist"
           xcodebuild -exportArchive \
             -archivePath build/Quiosc.xcarchive \
-            -exportOptionsPlist ci/ExportOptions.plist \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
             -exportPath build/export \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$ASC_KEY_PATH" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            | tee build/export.log
+            2>&1 | tee build/export.log
+          grep -q "EXPORT SUCCEEDED" build/export.log
           echo "::notice::Build $BUILD_NUMBER uploaded to TestFlight."
 
       # Waits for App Store Connect to list the build (a few minutes), then labels it.
