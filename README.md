@@ -2,7 +2,7 @@
 
 A personal newsstand (The Economist, The New Yorker, NYT, The Guardian, Ara) plus a shield on social apps you pick. One iPhone, installed through TestFlight, not for the App Store. The full spec is in [DESIGN.md](DESIGN.md).
 
-**You don't need a Mac with Xcode.** Everything is built on GitHub's Macs by GitHub Actions: every push is compiled and tested, and one button signs the app and sends it to TestFlight. All you need is a web browser, this repo, a paid Apple Developer account and the iPhone.
+**You don't need a Mac with Xcode.** Everything is built on GitHub's Macs by GitHub Actions: every pull request and every merge to `main` is compiled, tested, signed and sent to TestFlight. All you need is a web browser, this repo, a paid Apple Developer account and the iPhone.
 
 ## Status (2026-11-28)
 
@@ -26,18 +26,18 @@ The code compiles with Xcode 26.6 on GitHub Actions, and all 44 unit tests pass.
 
 ## How building works
 
-There are two workflows in `.github/workflows/`. You can see both under the repo's **Actions** tab.
+There is one workflow, **Build** (`.github/workflows/build.yml`), under the repo's **Actions** tab. It runs on every push to a pull request, on every merge to `main`, and when you press **Run workflow**. It has two jobs:
 
-| Workflow | Runs when | What it does | Needs |
-|---|---|---|---|
-| **CI** (`ci.yml`) | Automatically, on every push to `main` and every pull request | Generates the Xcode project from `project.yml`, builds it for the iOS Simulator (unsigned), runs the tests | Nothing |
-| **TestFlight** (`testflight.yml`) | When you press **Run workflow**, or push a tag like `v1.0-2` | Builds a release, signs it with your Apple account, uploads it to TestFlight | The one-time setup below |
+| Job | What it does | Needs |
+|---|---|---|
+| **test** | Generates the Xcode project from `project.yml`, builds it for the iOS Simulator (unsigned), runs the tests | Nothing |
+| **testflight** | Only if the tests pass: builds a release, signs it with your Apple account, uploads it to TestFlight and labels it (see [How changes ship](#how-changes-ship)) | The one-time setup below |
 
 Both run on GitHub's `xcode-27` machines (macOS 27 with Xcode 27; App Store Connect requires the iOS 27 SDK from April 2027) and pick the newest Xcode there (the shield's "Read Quiosc" button needs the iOS 26.5 SDK or newer). There is no `.xcodeproj` in the repo: [XcodeGen](https://github.com/yonaskolb/XcodeGen) generates one from `project.yml` on each run. To add or remove a Swift file, add or remove it in the right folder; nothing else needs editing.
 
-**Reading a failed build:** Actions → the red run → the red step shows the compiler errors. The full log is attached at the bottom of the run page as `ci-logs` (or `testflight-logs`).
+**Reading a failed build:** Actions → the red run → the red step shows the compiler errors. The full log is attached at the bottom of the run page as `test-logs` (or `testflight-logs`).
 
-**Cost:** the repo is public, so GitHub's standard Mac runners are free and there's no monthly minute limit. (Larger runners are billed even on public repos; check Settings → Billing if a charge ever appears.) A CI run takes about 2 minutes and a TestFlight run about 5.
+**Cost:** the repo is public, so GitHub's standard Mac runners are free and there's no monthly minute limit. (Larger runners are billed even on public repos; check Settings → Billing if a charge ever appears.) The test job takes about 2 minutes and the TestFlight job about 5.
 
 ## Getting it on your iPhone: one-time setup
 
@@ -95,16 +95,16 @@ In this repo: **Settings → Secrets and variables → Actions → New repositor
 
 Without the two optional keys, those papers come from RSS only. The keys are written into the build on GitHub and never committed.
 
-### 7. Run the TestFlight workflow
+### 7. Run the Build workflow
 
-Actions → **TestFlight** → **Run workflow** → Run. Wait for it to go green (about 5 minutes). Apple then processes the build for another 10–30 minutes and emails you when it's done.
+Actions → **Build** → **Run workflow** (branch `main`) → Run. Wait for it to go green (about 5 minutes). Apple then processes the build for another 10–30 minutes and emails you when it's done.
 
 ### 8. Install on the phone
 
-1. In App Store Connect → your app → **TestFlight → Internal Testing → +**, create a group (e.g. `Me`), add yourself, and add the build to it.
+1. In App Store Connect → your app → **TestFlight → Internal Testing → +**, create a group (e.g. `Me`), add yourself, and add the build to it. Turn on **Automatic Distribution** for the group so later builds arrive on their own.
 2. On the iPhone, install **TestFlight** from the App Store and sign in with the same Apple ID. Quiosc appears there; tap **Install**.
 
-TestFlight builds expire after 90 days. Run the workflow again to get a fresh one.
+TestFlight builds expire after 90 days. Run the workflow on `main` again to get a fresh one.
 
 ### 9. First run on the phone
 
@@ -112,13 +112,31 @@ Use the reader for a few days before turning the shield on (see Rollout in DESIG
 
 If Screen Time access stays "Not asked yet" after you tap Allow, the Family Controls entitlement is missing from the signed build (see step 3).
 
-## Shipping a new version
+## How changes ship
 
-1. Change the code, then commit and push to `main` (or open a pull request). CI checks it compiles and the tests pass.
-2. When CI is green, go to Actions → TestFlight → Run workflow. The build number goes up automatically; to change the version shown in the app (`1.0`), edit `MARKETING_VERSION` in `Config/Shared.xcconfig`.
-3. TestFlight on the phone offers the update once Apple finishes processing it.
+Every change is tried on the phone before it reaches `main`.
 
-## When the TestFlight run fails
+1. **Work on a branch and open a pull request.** Nothing is pushed straight to `main`.
+2. **Every push to the pull request is built, checked, and uploaded to TestFlight.** A newer push cancels the
+   older run, so only the latest commit is uploaded. Documentation-only changes don't build.
+3. **Try it on the phone.** In the TestFlight app, the build's *What to Test* says where it came from:
+   `PR #12: <title>`, the branch and commit, and "Not on main yet". If something's wrong, push a fix to the same
+   pull request and a new build follows.
+4. **When it works, merge the pull request** (a merge commit, so commit ids stay valid). The merge builds and
+   uploads once more, labelled `main`, so the phone ends up on `main` again.
+
+Build numbers are the UTC time of the run, `YYMMDD.HHMM.SS` (e.g. `261129.1532.7`), so they always go up
+whichever branch they come from. To change the version people see, edit `MARKETING_VERSION` in `Config/Shared.xcconfig` in a pull request.
+TestFlight builds expire after 90 days; **Actions → Build → Run workflow** on `main` makes a fresh one.
+
+**One-time settings** (only the repo owner can change them):
+- App Store Connect → the app → TestFlight → your internal group → turn on **Automatic Distribution**, so every
+  upload reaches the phone without adding it by hand.
+- GitHub → Settings → Branches → **Add branch ruleset** for `main`: *Require a pull request before merging*
+  (0 approvals) and *Require status checks to pass* (the `test` and `testflight` checks). Under Settings → General, tick
+  **Automatically delete head branches**.
+
+## When the TestFlight job fails
 
 | Error in the log | Meaning | Fix |
 |---|---|---|
