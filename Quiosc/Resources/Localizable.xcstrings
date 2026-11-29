@@ -12,6 +12,9 @@
     },
     "Today" : {
       "comment" : "Tab title"
+    },
+    "Usage" : {
+      "comment" : "Tab title"
     }
   },
   "version" : "1.0"

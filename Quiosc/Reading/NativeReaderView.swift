@@ -11,6 +11,8 @@ struct NativeReaderView: UIViewRepresentable {
     let html: String
     var startParagraph: Int? = nil
     var onParagraph: ((Int) -> Void)? = nil
+    /// Lets the Usage tracker measure this page.
+    var handle: WebViewHandle? = nil
     let onLink: (URL) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -30,6 +32,7 @@ struct NativeReaderView: UIViewRepresentable {
         view.isOpaque = false
         view.backgroundColor = .systemBackground
         context.coordinator.observe(view)
+        handle?.webView = view
         view.loadHTMLString(html, baseURL: nil)
         context.coordinator.loadedHTML = html
         return view
