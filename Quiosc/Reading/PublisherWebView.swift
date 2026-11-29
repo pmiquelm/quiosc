@@ -30,7 +30,9 @@ struct PublisherWebView: View {
     var onPageFailed: (() -> Void)? = nil
 
     @State private var progress: Double = 0
-    @State private var failed = false
+    /// The page that refused to load, while it is the one on screen. Cleared
+    /// when the next page starts, so the Safari-sheet button goes away again.
+    @State private var failedURL: URL?
     @State private var showSafari = false
     /// Scrolling down hides Quiosc's bar and the site's own sticky header;
     /// scrolling up, or reaching the top, brings both back.
@@ -45,12 +47,15 @@ struct PublisherWebView: View {
             onScrollFraction: onScrollFraction,
             handle: handle,
             onProgress: { progress = $0 },
-            onFailure: { failed = true },
+            onFailure: { failedURL = $0 ?? url },
             onChromeHidden: { hidden in
                 withAnimation(.easeInOut(duration: 0.2)) { chromeHidden = hidden }
             },
             keepsBarVisible: keepsBarVisible,
-            onPageStarted: onPageStarted,
+            onPageStarted: {
+                failedURL = nil
+                onPageStarted?()
+            },
             onPageFinished: onPageFinished,
             onPageFailed: onPageFailed
         )
@@ -63,7 +68,7 @@ struct PublisherWebView: View {
         }
         .overlay(alignment: .bottom) {
             // Only when the embedded page refused to load. Not on every article.
-            if failed {
+            if failedURL != nil {
                 Button {
                     showSafari = true
                 } label: {
@@ -74,7 +79,7 @@ struct PublisherWebView: View {
             }
         }
         .sheet(isPresented: $showSafari) {
-            SafariSheet(url: url)
+            SafariSheet(url: failedURL ?? url)
                 .ignoresSafeArea()
         }
     }
@@ -88,7 +93,8 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
     let onScrollFraction: ((Double) -> Void)?
     let handle: WebViewHandle?
     let onProgress: (Double) -> Void
-    let onFailure: () -> Void
+    /// The page that failed, when WebKit says which one.
+    let onFailure: (URL?) -> Void
     let onChromeHidden: (Bool) -> Void
     let keepsBarVisible: Bool
     let onPageStarted: (() -> Void)?
@@ -162,7 +168,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         coordinator.saveFractionNow(view)
-        guard !coordinator.isArchive, coordinator.loadedOK else { return }
+        guard !coordinator.isArchive, coordinator.loadedOK, !coordinator.mainFrameFailed else { return }
         // Put the site's header back before the web archive is taken.
         SiteChrome.set(hidden: false, in: view)
         coordinator.onLeaveLivePage?(view)
@@ -170,10 +176,11 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var onProgress: (Double) -> Void
-        var onFailure: () -> Void
+        var onFailure: (URL?) -> Void
         var onLeaveLivePage: ((WKWebView) -> Void)?
         var isArchive = false
-        private var mainFrameFailed = false
+        /// The page on screen came back as an HTTP error. Reset when the next page starts.
+        private(set) var mainFrameFailed = false
         /// The live page finished loading at least once without an HTTP error.
         private(set) var loadedOK = false
         private var progressObservation: NSKeyValueObservation?
@@ -203,7 +210,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
 
         init(
             onProgress: @escaping (Double) -> Void,
-            onFailure: @escaping () -> Void,
+            onFailure: @escaping (URL?) -> Void,
             onLeaveLivePage: ((WKWebView) -> Void)?
         ) {
             self.onProgress = onProgress
@@ -328,6 +335,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             travel = 0
+            mainFrameFailed = false
             setChrome(hidden: false, in: webView)
             onPageStarted?()
         }
@@ -349,13 +357,18 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
                let http = navigationResponse.response as? HTTPURLResponse,
                http.statusCode >= 400 {
                 mainFrameFailed = true
-                onFailure()
+                // The error page still shows, so Reader is told now, not on didFinish.
+                onFailure(Self.sheetURL(http.url))
+                onPageFailed?()
             }
             decisionHandler(.allow)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            if !mainFrameFailed { loadedOK = true }
+            // An HTTP error page: already reported as a failure. No scroll
+            // restore and no Reader extraction of the error page.
+            guard !mainFrameFailed else { return }
+            loadedOK = true
             restore(in: webView)
             onPageFinished?()
         }
@@ -381,8 +394,15 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
             let ns = error as NSError
             // -999 is a cancelled load (a redirect or a new tap), not a refusal.
             if ns.domain == NSURLErrorDomain, ns.code == NSURLErrorCancelled { return }
-            onFailure()
+            onFailure(Self.sheetURL(ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL))
             onPageFailed?()
+        }
+
+        /// `SFSafariViewController` only takes http and https (anything else
+        /// crashes), so any other failing URL falls back to the story.
+        private static func sheetURL(_ url: URL?) -> URL? {
+            guard let scheme = url?.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
+            return url
         }
     }
 }
