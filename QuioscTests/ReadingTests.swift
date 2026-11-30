@@ -92,3 +92,56 @@ final class ReaderExtractorTests: XCTestCase {
         XCTAssertNil(ReaderExtractor.page(from: NSNull()))
     }
 }
+
+final class ReadTimeTests: XCTestCase {
+    func testPapersOwnMinutesWinOverWords() {
+        XCTAssertEqual(ReadTime.totalMinutes(publisherMinutes: 7, words: 230, wordsPerMinute: nil), 7)
+        XCTAssertEqual(ReadTime.totalMinutes(publisherMinutes: nil, words: 1150, wordsPerMinute: nil), 5)
+        XCTAssertEqual(ReadTime.totalMinutes(publisherMinutes: nil, words: 1200, wordsPerMinute: 300), 4)
+        XCTAssertEqual(ReadTime.totalMinutes(publisherMinutes: nil, words: 40, wordsPerMinute: nil), 1)
+        XCTAssertNil(ReadTime.totalMinutes(publisherMinutes: nil, words: nil, wordsPerMinute: 300))
+    }
+
+    func testLabelShowsProgressOnlyWhileUnderway() {
+        XCTAssertEqual(ReadTime.label(total: 6, progress: nil, finished: false), "6 min")
+        XCTAssertEqual(ReadTime.label(total: 6, progress: 0.01, finished: false), "6 min")
+        XCTAssertEqual(ReadTime.label(total: 6, progress: 0.5, finished: false), "3/6 min")
+        XCTAssertEqual(ReadTime.label(total: 6, progress: 0.95, finished: true), "6 min")
+        XCTAssertNil(ReadTime.label(total: nil, progress: 0.5, finished: false))
+    }
+
+    func testPersonalSpeedNeedsEnoughReadingAndStaysSensible() {
+        func entry(words: Int, seconds: Double) -> ReadingLog.Entry {
+            var e = ReadingLog.Entry(url: "u\(words)", publicationRaw: "guardian", title: "t", openedAt: Date(), lastReadAt: Date())
+            e.wordsRead = words
+            e.seconds = seconds
+            return e
+        }
+        XCTAssertNil(ReadTime.personalWordsPerMinute([entry(words: 1000, seconds: 300)]))
+        XCTAssertEqual(ReadTime.personalWordsPerMinute([entry(words: 3000, seconds: 600)]), 300)
+        XCTAssertEqual(ReadTime.personalWordsPerMinute([entry(words: 100_000, seconds: 600)]), ReadTime.speedRange.upperBound)
+    }
+
+    func testPageFacts() {
+        XCTAssertEqual(ReadTime.isoMinutes("PT5M"), 5)
+        XCTAssertEqual(ReadTime.isoMinutes("PT1H5M"), 65)
+        XCTAssertEqual(ReadTime.isoMinutes("PT90S"), 2)
+        XCTAssertNil(ReadTime.isoMinutes("5 minutes"))
+        XCTAssertEqual(ReadTime.labelMinutes("6 min read"), 6)
+        XCTAssertEqual(ReadTime.pageFacts(from: ["time": "PT4M", "words": "780"]), .init(minutes: 4, words: 780))
+        XCTAssertEqual(ReadTime.pageFacts(from: ["label": "8 minutes", "words": NSNull()]), .init(minutes: 8, words: nil))
+        XCTAssertNil(ReadTime.pageFacts(from: ["time": NSNull(), "words": NSNull(), "label": NSNull()]))
+    }
+
+    func testWordCountMatchesTheTracker() {
+        XCTAssertEqual(WordCount.count("One two — three, 4 !"), 4)
+        XCTAssertEqual(WordCount.count(html: "<p>Hola <b>món</b></p><p>adéu</p>"), 3)
+    }
+
+    func testAutoSaveOnlyWhenCrossingTenPercent() {
+        XCTAssertTrue(ReadingTracker.crossesAutoSave(before: 50, after: 100, total: 1000))
+        XCTAssertFalse(ReadingTracker.crossesAutoSave(before: 100, after: 200, total: 1000), "already past: unsaving sticks")
+        XCTAssertFalse(ReadingTracker.crossesAutoSave(before: 0, after: 99, total: 1000))
+        XCTAssertFalse(ReadingTracker.crossesAutoSave(before: 0, after: 0, total: 0))
+    }
+}

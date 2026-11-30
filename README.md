@@ -24,6 +24,8 @@ The code compiles with Xcode 26.6 on GitHub Actions, and all 44 unit tests pass.
 | Reader switch (prototype): one setting for the whole app, Reader view in place of the web page, better subheadings and captions | yes | not yet seen on a phone |
 | Usage heads-up notifications at 25%, 50% and 75% of the daily budget (posted by the monitor) | yes | not yet seen on a phone |
 | Usage tab: stories, words read, time, finished and abandoned, by day/month and by paper | yes | not yet seen on a phone |
+| Search on Today; The Economist's World Ahead section | yes | not yet seen on a phone |
+| Read time on rows (paper's own figure, else words at your speed), "x/y min" while under way, auto-save at 10% read | yes | not yet seen on a phone |
 | PRs 8–10, rest | not started | — |
 
 ## How building works

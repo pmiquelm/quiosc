@@ -29,5 +29,6 @@ extension Article {
         // Bodies are only ever filled, never nilled.
         if let g = d.guardianBodyHTML, !g.isEmpty { guardianBodyHTML = g }
         if let a = d.araBodyHTML, !a.isEmpty { araBodyHTML = a }
+        if let w = d.wordCount, w > 0, wordCount == nil || policy == .api { wordCount = w }
     }
 }

@@ -42,7 +42,11 @@ final class ReadingTracker: ObservableObject {
     nonisolated static let idleAfter: TimeInterval = 120
     /// About four times a fast reader.
     nonisolated static let maxWordsPerSecond = 15.0
+    /// Owner request 2026-11-30: a story read this far is saved, so it can
+    /// be found again. Only when crossing the mark, so unsaving it sticks.
+    nonisolated static let autoSaveShare = 0.1
 
+    private let article: Article
     private let url: String
     private let publication: PublicationID?
     private let title: String
@@ -55,6 +59,7 @@ final class ReadingTracker: ObservableObject {
     private var credited: Double = 0
 
     init(article: Article) {
+        self.article = article
         url = article.canonicalURL
         publication = article.publication
         title = article.title
@@ -108,10 +113,22 @@ final class ReadingTracker: ObservableObject {
 
         var wordsRead: Int?
         if let measured, !idle {
+            let before = credited
             credited = max(credited, min(Double(measured.read), credited + Self.maxWordsPerSecond * dt))
             wordsRead = Int(credited)
+            if Self.crossesAutoSave(before: before, after: credited, total: measured.total), !article.isSaved {
+                article.isSaved = true
+            }
         }
+        // The story's own length, for its read time on the row.
+        if let total = measured?.total, article.wordCount != total { article.wordCount = total }
         ReadingLog.shared.record(url: url, seconds: seconds, wordsRead: wordsRead, totalWords: measured?.total, at: now)
+    }
+
+    nonisolated static func crossesAutoSave(before: Double, after: Double, total: Int) -> Bool {
+        guard total > 0 else { return false }
+        let mark = Double(total) * autoSaveShare
+        return before < mark && after >= mark
     }
 
     struct Measure: Equatable {

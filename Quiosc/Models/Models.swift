@@ -36,6 +36,12 @@ enum QuioscSchemaV1: VersionedSchema {
         var readingParagraph: Int?
         /// Resume mid-story, web page or web archive: how far down, 0 to 1.
         var readingFraction: Double?
+        /// Words in the article itself: Guardian API, Ara's feed text, the
+        /// page's own schema.org count, or counted once it has been on screen.
+        /// Optional, so the store migrates without a new schema version.
+        var wordCount: Int?
+        /// The paper's own read time, when its page states one.
+        var publisherMinutes: Int?
 
         init(draft: ArticleDraft, sourceID: String, fetchedAt: Date) {
             canonicalURL = draft.canonicalURL.absoluteString
@@ -54,6 +60,7 @@ enum QuioscSchemaV1: VersionedSchema {
             isHiddenByDefault = draft.isHiddenByDefault
             self.fetchedAt = fetchedAt
             self.sourceID = sourceID
+            wordCount = draft.wordCount
         }
     }
 

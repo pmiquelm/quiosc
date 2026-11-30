@@ -146,6 +146,11 @@ struct ReadableWebView: View {
     private func pageFinished() {
         phase = .pageLoaded
         if readerOn || (tracker != nil && isStoryOnScreen) { extract() }
+        if let article, isStoryOnScreen, let webView = handle.webView {
+            Task { @MainActor in
+                if let facts = await ReadTime.pageFacts(in: webView) { article.apply(facts) }
+            }
+        }
     }
 
     /// The Usage tab measures words read on the Reader copy of the story, so

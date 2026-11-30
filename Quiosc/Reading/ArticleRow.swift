@@ -3,6 +3,18 @@ import UIKit
 
 struct ArticleRow: View {
     let article: Article
+    /// Progress and reading speed, for the read time.
+    @ObservedObject private var log = ReadingLog.shared
+
+    /// "6 min", or "2/6 min" with a bar once the story is under way.
+    private var readTime: (label: String, progress: Double?)? {
+        let entry = log.entry(for: article.canonicalURL)
+        let words = article.wordCount ?? entry?.totalWords
+        let total = ReadTime.totalMinutes(publisherMinutes: article.publisherMinutes, words: words, wordsPerMinute: log.wordsPerMinute)
+        let finished = entry?.isFinished ?? false
+        guard let label = ReadTime.label(total: total, progress: entry?.progress, finished: finished) else { return nil }
+        return (label, ReadTime.isUnderway(progress: entry?.progress, finished: finished) ? entry?.progress : nil)
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -43,9 +55,22 @@ struct ArticleRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
-                Text(article.publishedAt, format: .relative(presentation: .named))
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                HStack(spacing: 6) {
+                    Text(article.publishedAt, format: .relative(presentation: .named))
+                    if let readTime {
+                        Text("·")
+                        if let progress = readTime.progress {
+                            ProgressView(value: progress)
+                                .frame(width: 36)
+                                .tint(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                        Text(readTime.label)
+                            .monospacedDigit()
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
             }
 
             if let thumb = article.thumbnailURL.flatMap(URL.init(string:)) {

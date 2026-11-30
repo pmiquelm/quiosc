@@ -265,6 +265,8 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         let view = await loader()
         guard await load(url, in: view) else { return false }
         try? await Task.sleep(for: Self.settleDelay)
+        // The read time on the row, if the page states it (metadata only).
+        if let facts = await ReadTime.pageFacts(in: view) { article.apply(facts) }
 
         let data: Data? = await withCheckedContinuation { continuation in
             view.createWebArchiveData { result in
