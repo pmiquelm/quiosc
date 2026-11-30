@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Four tabs. No more.
+/// Five tabs. Usage was added at the owner's request on 2026-11-29.
 struct RootView: View {
     @EnvironmentObject private var router: Router
     @EnvironmentObject private var coordinator: RefreshCoordinator
@@ -26,6 +26,12 @@ struct RootView: View {
             }
             .tabItem { Label("Saved", systemImage: "bookmark") }
             .tag(AppTab.saved)
+
+            NavigationStack {
+                UsageView()
+            }
+            .tabItem { Label("Usage", systemImage: "chart.bar") }
+            .tag(AppTab.usage)
 
             NavigationStack {
                 SettingsView()

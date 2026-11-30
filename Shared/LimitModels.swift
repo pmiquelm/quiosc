@@ -20,6 +20,11 @@ struct LimitSettings: Codable, Equatable {
     /// yyyy-MM-dd in the phone calendar; the day `pausesUsed` and `handoffPostsToday` belong to.
     var pausesDay = ""
     var pauseUntil: Date?
+    /// Notify at 25%, 50% and 75% of the budget.
+    var milestoneNotifications = true
+    /// Milestone event names already notified on `milestonesDay` (yyyy-MM-dd).
+    var milestonesPosted: [String] = []
+    var milestonesDay = ""
 
     static let `default` = LimitSettings()
 
@@ -40,6 +45,9 @@ struct LimitSettings: Codable, Equatable {
         pausesUsed = try c.decodeIfPresent(Int.self, forKey: .pausesUsed) ?? d.pausesUsed
         pausesDay = try c.decodeIfPresent(String.self, forKey: .pausesDay) ?? d.pausesDay
         pauseUntil = try c.decodeIfPresent(Date.self, forKey: .pauseUntil)
+        milestoneNotifications = try c.decodeIfPresent(Bool.self, forKey: .milestoneNotifications) ?? d.milestoneNotifications
+        milestonesPosted = try c.decodeIfPresent([String].self, forKey: .milestonesPosted) ?? d.milestonesPosted
+        milestonesDay = try c.decodeIfPresent(String.self, forKey: .milestonesDay) ?? d.milestonesDay
     }
 }
 
@@ -76,6 +84,9 @@ enum LimitLog {
     static let notificationPosted = "notification posted"
     static let notificationFailed = "notification post failed"
     static let startMonitoringFailed = "startMonitoring failed"
+    static let milestonePosted = "usage milestone notification posted"
+    static let milestoneFailed = "usage milestone notification failed"
+    static let milestonesDropped = "too many events: started without usage milestones"
     static let selectionMissing = "threshold reached, but no saved selection"
 }
 

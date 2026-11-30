@@ -2,11 +2,14 @@ import DeviceActivity
 import FamilyControls
 import Foundation
 import ManagedSettings
+import UserNotifications
 import os
 
 /// Called by iOS at interval boundaries and when a threshold is reached, even
 /// when Quiosc is not running. It has a few seconds: it writes the shield and
 /// a log line and returns. It never fetches news and never opens SwiftData.
+/// It also posts the 25/50/75% usage heads-up; the 100% notification is the
+/// shield's own, posted by the Shield Configuration extension.
 final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
     private let store = LimitStore()
 
@@ -58,6 +61,12 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
 
     override func eventDidReachThreshold(_ event: DeviceActivityEvent.Name, activity: DeviceActivityName) {
         super.eventDidReachThreshold(event, activity: activity)
+        if let milestone = UsageMilestones.parse(event.rawValue) {
+            postMilestone(event.rawValue, milestone: milestone)
+            return
+        }
+        // Any other milestone-shaped name (e.g. a percent no longer used) is not a budget.
+        guard !UsageMilestones.isMilestone(event.rawValue) else { return }
         let settings = store.settings
         guard settings.featureEnabled else { return }
         guard let selection = store.loadSelection() else {
@@ -100,5 +109,55 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
         case .categoriesOnly: store.appendLog(LimitLog.categoryThresholdReached)
         case .perApp: store.appendLog(LimitLog.perAppThresholdReached)
         }
+    }
+
+    // MARK: Usage milestones
+
+    private func postMilestone(_ eventName: String, milestone: UsageMilestones.Milestone) {
+        let today = DayStamp.string()
+        let settings = store.settings
+        guard UsageMilestones.shouldPost(
+            eventName, milestone: milestone, settings: settings, latch: store.latchState, today: today
+        ) else { return }
+
+        // Recorded before `add`, so a restart of monitoring cannot post it twice.
+        store.updateSettings { s in
+            if s.milestonesDay != today {
+                s.milestonesDay = today
+                s.milestonesPosted = []
+            }
+            s.milestonesPosted.append(eventName)
+        }
+
+        let budget: Int
+        switch milestone.scope {
+        case .shared: budget = settings.mode == .shared ? settings.sharedMinutes : settings.perAppMinutes
+        case .app: budget = settings.perAppMinutes
+        }
+        let copy = UsageMilestones.copy(for: milestone, budgetMinutes: budget)
+
+        let content = UNMutableNotificationContent()
+        content.title = copy.title
+        content.body = copy.body
+        content.sound = .default
+        content.threadIdentifier = "quiosc.milestones"
+        content.userInfo = ["link": "quiosc://today"]
+
+        // Shared milestones replace each other; per-app ones stay apart.
+        let identifier: String
+        switch milestone.scope {
+        case .shared: identifier = "quiosc.milestone"
+        case let .app(digest): identifier = "quiosc.milestone.\(digest)"
+        }
+        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+        let store = self.store
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error {
+                store.appendLog(LimitLog.milestoneFailed, error: error)
+            } else {
+                store.appendLog("\(LimitLog.milestonePosted) (\(milestone.percent)%)")
+            }
+        }
+        Logger.monitor.info("usage milestone reached: \(milestone.percent) percent")
     }
 }
