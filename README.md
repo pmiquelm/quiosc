@@ -22,6 +22,8 @@ The code compiles with Xcode 26.6 on GitHub Actions, and all 44 unit tests pass.
 | Ad blocking in the in-app web view and prefetched copies | yes | not yet built |
 | Settings tab: sections per paper, Today filters, muted words | yes | not yet built; most new section feeds not yet checked |
 | Reader switch (prototype): one setting for the whole app, Reader view in place of the web page, better subheadings and captions | yes | not yet seen on a phone |
+| Usage heads-up notifications at 25%, 50% and 75% of the daily budget (posted by the monitor) | yes | not yet seen on a phone |
+| Usage tab: stories, words read, time, finished and abandoned, by day/month and by paper | yes | not yet seen on a phone |
 | PRs 8–10, rest | not started | — |
 
 ## How building works
@@ -160,6 +162,7 @@ TestFlight builds expire after 90 days; **Actions → Build → Run workflow** o
 - **Drafts older than 14 days are never inserted.** Economist section feeds carry 300 items, some from 2022.
 - **`lastHandoffAt` is stamped when the notification is submitted, not when `add` succeeds**, so two shield callbacks in the same second can't both post.
 - **`intervalDidStart` resets the pause and handoff counters only on a new day.** Changing a setting restarts monitoring, which also starts an interval, and that must not hand out fresh pauses.
+- **The monitor posts notifications too.** At 25%, 50% and 75% of the daily budget it posts a heads-up (one per milestone per day; a toggle under Limits → Notifications turns them off). Each milestone is an extra `DeviceActivityEvent` on the same apps, so per-app mode has four events per app; if iOS rejects that many, monitoring starts without the milestones and the debug log says so. 100% is still the shield's "Today's papers are ready".
 - **Guardian RSS standfirsts drop the trailing "Continue reading…".**
 - **Two extra columns:** `Article.isHiddenByDefault` (the New Yorker toggle) and `FeedSource.chip` / `sortOrder`.
 

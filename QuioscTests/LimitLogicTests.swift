@@ -105,3 +105,63 @@ final class RouterTests: XCTestCase {
         XCTAssertEqual(router.tab, .today)
     }
 }
+
+final class UsageMilestoneTests: XCTestCase {
+    private let a = "aaaa0000aaaa0000aaaa0000aaaa0000"
+    private let today = "2026-11-29"
+
+    func testNamesRoundTripAndDoNotCollideWithBudgets() {
+        let shared = UsageMilestones.eventName(percent: 25, scope: .shared)
+        let app = UsageMilestones.eventName(percent: 75, scope: .app(digest: a))
+        XCTAssertEqual(UsageMilestones.parse(shared), UsageMilestones.Milestone(percent: 25, scope: .shared))
+        XCTAssertEqual(UsageMilestones.parse(app), UsageMilestones.Milestone(percent: 75, scope: .app(digest: a)))
+        XCTAssertNil(UsageMilestones.parse(Latching.sharedEventName))
+        XCTAssertNil(UsageMilestones.parse(Latching.perAppPrefix + a))
+        XCTAssertNil(UsageMilestones.parse("quiosc.milestone.100"))
+        XCTAssertEqual(Latching.latchedSet(after: shared, mode: .shared, current: .empty, knownDigests: [a]), .unknownEvent)
+    }
+
+    func testThresholdsAreQuartersInSeconds() {
+        XCTAssertEqual(UsageMilestones.threshold(percent: 25, of: 30), DateComponents(minute: 7, second: 30))
+        XCTAssertEqual(UsageMilestones.threshold(percent: 50, of: 30), DateComponents(minute: 15, second: 0))
+        XCTAssertEqual(UsageMilestones.threshold(percent: 25, of: 5), DateComponents(minute: 1, second: 15))
+    }
+
+    func testCopy() {
+        let c = UsageMilestones.copy(for: UsageMilestones.Milestone(percent: 50, scope: .shared), budgetMinutes: 30)
+        XCTAssertEqual(c.title, "50% of today’s time used")
+        XCTAssertTrue(c.body.hasPrefix("15 of 30 minutes"))
+    }
+
+    func testPostsOncePerDayAndNotWhenShielded() {
+        var s = LimitSettings()
+        s.featureEnabled = true
+        let name = UsageMilestones.eventName(percent: 25, scope: .shared)
+        let m = UsageMilestones.Milestone(percent: 25, scope: .shared)
+        XCTAssertTrue(UsageMilestones.shouldPost(name, milestone: m, settings: s, latch: .empty, today: today))
+
+        s.milestonesDay = today
+        s.milestonesPosted = [name]
+        XCTAssertFalse(UsageMilestones.shouldPost(name, milestone: m, settings: s, latch: .empty, today: today))
+        XCTAssertTrue(UsageMilestones.shouldPost(name, milestone: m, settings: s, latch: .empty, today: "2026-11-30"))
+
+        s.milestonesPosted = []
+        s.shieldsLatched = true
+        XCTAssertFalse(UsageMilestones.shouldPost(name, milestone: m, settings: s, latch: .empty, today: today))
+
+        s.shieldsLatched = false
+        s.milestoneNotifications = false
+        XCTAssertFalse(UsageMilestones.shouldPost(name, milestone: m, settings: s, latch: .empty, today: today))
+    }
+
+    func testPerAppSkipsAnAppAlreadyShielded() {
+        var s = LimitSettings()
+        s.featureEnabled = true
+        s.mode = .perApp
+        let m = UsageMilestones.Milestone(percent: 50, scope: .app(digest: a))
+        let name = UsageMilestones.eventName(percent: 50, scope: m.scope)
+        XCTAssertTrue(UsageMilestones.shouldPost(name, milestone: m, settings: s, latch: .empty, today: today))
+        let latched = LatchState(appDigests: [a], categories: false)
+        XCTAssertFalse(UsageMilestones.shouldPost(name, milestone: m, settings: s, latch: latched, today: today))
+    }
+}

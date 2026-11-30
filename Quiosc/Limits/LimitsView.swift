@@ -100,8 +100,12 @@ struct LimitsView: View {
                     Task { await limits.requestNotificationPermission() }
                 }
             }
+            Toggle("Notify at 25%, 50% and 75%", isOn: Binding(
+                get: { limits.settings.milestoneNotifications },
+                set: { limits.setMilestoneNotifications($0) }
+            ))
         } footer: {
-            Text("When a shield appears, Quiosc posts “Today’s papers are ready”. Tap it to open Today. Without notifications, open Quiosc from the Home Screen.")
+            Text("Quiosc tells you when a quarter, half and three quarters of today’s budget are used. When a shield appears, it posts “Today’s papers are ready”. Tap it to open Today. Without notifications, open Quiosc from the Home Screen.")
         }
     }
 
