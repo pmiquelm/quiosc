@@ -169,13 +169,23 @@ final class ReadingTrackerScriptTests: XCTestCase {
         return view
     }
 
-    /// A web view outside a window sometimes applies the scroll a moment
-    /// later, so the measurement saw the top of the page (flaky on CI, twice
-    /// on 2026-11-30). Wait until the page reports it is where it was sent.
+    /// A web view outside a window can apply a page-side `scrollTo` and then
+    /// put it back when the native scroll view syncs (flaky on CI, on main
+    /// and here, 2026-11-30). So scroll both the native view and the page,
+    /// and wait until the page reports that offset twice in a row.
     private func scroll(_ view: WKWebView, to y: Int) async {
-        for _ in 0..<50 {
-            let at = try? await view.evaluateJavaScript("window.scrollTo(0, \(y)); document.body.offsetHeight; window.scrollY") as? NSNumber
-            if let at, abs(at.intValue - y) <= 1 { return }
+        var settled = 0
+        for _ in 0..<60 {
+            let at = try? await view.evaluateJavaScript("document.body.offsetHeight; window.scrollY") as? NSNumber
+            if let at, abs(at.intValue - y) <= 1 {
+                settled += 1
+            } else {
+                // Both sides, so neither can put the other back.
+                settled = 0
+                view.scrollView.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+                _ = try? await view.evaluateJavaScript("window.scrollTo(0, \(y)); 0")
+            }
+            if settled >= 2 { return }
             try? await Task.sleep(for: .milliseconds(100))
         }
         XCTFail("page did not scroll to \(y)")
