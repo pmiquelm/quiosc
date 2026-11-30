@@ -145,3 +145,13 @@ final class ReadTimeTests: XCTestCase {
         XCTAssertFalse(ReadingTracker.crossesAutoSave(before: 0, after: 0, total: 0))
     }
 }
+
+final class PrefetchOrderTests: XCTestCase {
+    func testTopPerPaperTakesPapersInTurns() {
+        let items: [(PublicationID, Int)] = [
+            (.nyt, 1), (.nyt, 2), (.nyt, 3), (.economist, 1), (.nyt, 4), (.economist, 2), (.ara, 1),
+        ]
+        let top = PrefetchSettings.topPerPaper(items, perPaper: 2) { $0.0 }
+        XCTAssertEqual(top.map { "\($0.0.rawValue)\($0.1)" }, ["economist1", "nyt1", "ara1", "economist2", "nyt2"])
+    }
+}

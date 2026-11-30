@@ -7,15 +7,34 @@ import WebKit
 import os
 
 /// Settings for the top-stories prefetch. They live in Limits (DESIGN.md
-/// "Offline and prefetch"): on by default, N = 15 down the Today list,
-/// Wi-Fi only unless the owner allows cellular.
+/// "Offline and prefetch"): on by default, the top N = 10 of each paper
+/// (owner request 2026-11-30; was 15 down Today overall), Wi-Fi only unless
+/// the owner allows cellular.
 enum PrefetchSettings {
     static let enabledKey = "prefetch.enabled"
-    static let countKey = "prefetch.count"
+    /// A new key: the old "prefetch.count" meant stories overall.
+    static let countKey = "prefetch.countPerPaper"
     static let cellularKey = "prefetch.allowCellular"
 
-    static let defaultCount = 15
-    static let countRange = 5...40
+    static let defaultCount = 10
+    static let countRange = 5...20
+
+    /// The top `perPaper` of each paper, in list order within a paper, taken
+    /// in turns (every paper's first, then every paper's second, ...), so a
+    /// run cut short by leaving Wi-Fi still covers each paper's lead stories.
+    static func topPerPaper<T>(_ items: [T], perPaper: Int, paper: (T) -> PublicationID?) -> [T] {
+        var byPaper: [PublicationID: [T]] = [:]
+        for item in items {
+            guard let p = paper(item), byPaper[p, default: []].count < perPaper else { continue }
+            byPaper[p, default: []].append(item)
+        }
+        let lists = PublicationID.papersOrder.compactMap { byPaper[$0] }
+        var out: [T] = []
+        for rank in 0..<perPaper {
+            for list in lists where rank < list.count { out.append(list[rank]) }
+        }
+        return out
+    }
 
     static var enabled: Bool {
         UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
@@ -186,17 +205,18 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
 
         repeat {
             rerunRequested = false
-            let queue = candidates(limit: PrefetchSettings.count)
+            let queue = candidates(perPaper: PrefetchSettings.count)
             var saved = 0
             var failed = 0
             for article in queue {
                 guard canContinue() else { break }
                 if await archive(article) { saved += 1 } else { failed += 1 }
             }
-            let onPhone = onPhoneCount(limit: PrefetchSettings.count)
+            let top = topWebStories(perPaper: PrefetchSettings.count)
+            let onPhone = top.filter { ArticleArchive.existingFile(for: $0) != nil }.count
             lastSummary = PrefetchSettings.readySites.isEmpty
                 ? "Open a story from each paper once to start saving its top stories."
-                : "\(onPhone) of the top \(PrefetchSettings.count) stories are on this phone."
+                : "\(onPhone) of \(top.count) top stories (\(PrefetchSettings.count) per paper) are on this phone."
             Logger.reading.info("prefetch: saved \(saved), failed \(failed), on phone \(onPhone)")
         } while rerunRequested && canContinue()
     }
@@ -212,19 +232,16 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         lastSummary = nil
     }
 
-    /// The Today list, top down, skipping rows the native reader already
-    /// covers and rows whose archive is already on disk.
-    func candidates(limit: Int) -> [Article] {
-        topWebStories(limit: limit).filter { ArticleArchive.existingFile(for: $0) == nil }
+    /// Each paper's top stories, skipping rows whose archive is already on disk.
+    func candidates(perPaper: Int) -> [Article] {
+        topWebStories(perPaper: perPaper).filter { ArticleArchive.existingFile(for: $0) == nil }
     }
 
-    private func onPhoneCount(limit: Int) -> Int {
-        topWebStories(limit: limit).filter { ArticleArchive.existingFile(for: $0) != nil }.count
-    }
-
-    /// Counted down Today among sites the owner has opened, so N is not spent
-    /// on papers that would only save a cookie banner.
-    private func topWebStories(limit: Int) -> [Article] {
+    /// Each paper's list as its Papers page shows it (newest first, its
+    /// turned-on sections, muted words), counting only stories that open as a
+    /// web page on a site the owner has opened, so N is not spent on stories
+    /// the native reader already has or on a cookie banner.
+    private func topWebStories(perPaper: Int) -> [Article] {
         let ready = PrefetchSettings.readySites
         let disabled = Set(((try? context.fetch(FetchDescriptor<FeedSource>())) ?? []).filter { !$0.enabled }.map(\.url))
         let filter = FilterSettings.current(disabledSources: disabled)
@@ -232,19 +249,18 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         var descriptor = FetchDescriptor<Article>(
             sortBy: Article.newestFirst
         )
-        descriptor.fetchLimit = 400
+        descriptor.fetchLimit = 2000
         let rows = (try? context.fetch(descriptor)) ?? []
-        return Array(
-            rows.lazy
-                .filter { article in
-                    guard filter.allows(article, in: .today, now: now),
-                          article.nativeBodyHTML == nil,
-                          let url = article.url, url.scheme == "https",
-                          let site = PrefetchSettings.siteKey(url) else { return false }
-                    return ready.contains(site)
-                }
-                .prefix(limit)
-        )
+        let eligible = rows.filter { article in
+            guard filter.allows(article, in: .paper, now: now),
+                  // Podcasts, cartoons and the like, unless shown in Settings.
+                  !(filter.hideNewYorkerExtras && article.isHiddenByDefault),
+                  article.nativeBodyHTML == nil,
+                  let url = article.url, url.scheme == "https",
+                  let site = PrefetchSettings.siteKey(url) else { return false }
+            return ready.contains(site)
+        }
+        return PrefetchSettings.topPerPaper(eligible, perPaper: perPaper) { $0.publication }
     }
 
     private func canContinue() -> Bool {
