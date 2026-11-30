@@ -37,29 +37,29 @@ struct PublisherWebView: View {
     /// Scrolling down hides Quiosc's bar and the site's own sticky header;
     /// scrolling up, or reaching the top, brings both back.
     @State private var chromeHidden = false
+    /// Height of the status bar plus Quiosc's bar, measured while the bar shows.
+    /// The page keeps this inset when the bar hides, so it never moves.
+    @State private var barInset: CGFloat = 0
 
     var body: some View {
-        PublisherWebViewRepresentable(
-            url: url,
-            archiveFile: archiveFile,
-            onLeaveLivePage: onLeaveLivePage,
-            startFraction: startFraction,
-            onScrollFraction: onScrollFraction,
-            handle: handle,
-            onProgress: { progress = $0 },
-            onFailure: { failedURL = $0 ?? url },
-            onChromeHidden: { hidden in
-                withAnimation(.easeInOut(duration: 0.2)) { chromeHidden = hidden }
-            },
-            keepsBarVisible: keepsBarVisible,
-            onPageStarted: {
-                failedURL = nil
-                onPageStarted?()
-            },
-            onPageFinished: onPageFinished,
-            onPageFailed: onPageFailed
-        )
+        ZStack(alignment: .top) {
+            // The page runs under the bars and keeps one size: hiding a bar
+            // never resizes it, so the site never re-lays out and nothing jumps.
+            webView
+                .ignoresSafeArea(.container, edges: .top)
+        }
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onChange(of: proxy.safeAreaInsets.top, initial: true) { _, top in
+                        if !chromeHidden || keepsBarVisible { barInset = top }
+                    }
+            }
+            .ignoresSafeArea(.container, edges: .top)
+        }
         .toolbar(chromeHidden && !keepsBarVisible ? .hidden : .visible, for: .navigationBar)
+        // Full screen while reading: the clock and battery go with the bar.
+        .statusBarHidden(chromeHidden && !keepsBarVisible)
         .overlay(alignment: .top) {
             if progress > 0, progress < 1 {
                 ProgressView(value: progress)
@@ -83,6 +83,31 @@ struct PublisherWebView: View {
                 .ignoresSafeArea()
         }
     }
+
+    private var webView: some View {
+        PublisherWebViewRepresentable(
+            url: url,
+            archiveFile: archiveFile,
+            onLeaveLivePage: onLeaveLivePage,
+            startFraction: startFraction,
+            onScrollFraction: onScrollFraction,
+            handle: handle,
+            onProgress: { progress = $0 },
+            onFailure: { failedURL = $0 ?? url },
+            onChromeHidden: { hidden in
+                // Same length and curve as the site header's slide in SiteChrome.
+                withAnimation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.4)) { chromeHidden = hidden }
+            },
+            keepsBarVisible: keepsBarVisible,
+            onPageStarted: {
+                failedURL = nil
+                onPageStarted?()
+            },
+            onPageFinished: onPageFinished,
+            onPageFailed: onPageFailed,
+            topInset: barInset
+        )
+    }
 }
 
 private struct PublisherWebViewRepresentable: UIViewRepresentable {
@@ -100,6 +125,8 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
     let onPageStarted: (() -> Void)?
     let onPageFinished: (() -> Void)?
     let onPageFailed: (() -> Void)?
+    /// Space under the status bar and Quiosc's bar, in points.
+    let topInset: CGFloat
 
     func makeCoordinator() -> Coordinator {
         let coordinator = Coordinator(onProgress: onProgress, onFailure: onFailure, onLeaveLivePage: onLeaveLivePage)
@@ -116,7 +143,8 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
-        let view = WKWebView(frame: .zero, configuration: config)
+        let view = SteadyWebView(frame: .zero, configuration: config)
+        view.topInset = topInset
         view.allowsBackForwardNavigationGestures = true
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
@@ -148,6 +176,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
+        (view as? SteadyWebView)?.topInset = topInset
         context.coordinator.onProgress = onProgress
         context.coordinator.onFailure = onFailure
         context.coordinator.onLeaveLivePage = onLeaveLivePage
@@ -253,9 +282,10 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
             guard delta != 0 else { return }
             if (delta > 0) != (travel > 0) { travel = 0 }
             travel += delta
-            if travel > 24 {
+            // A deliberate scroll, not a nudge: further to hide than to bring back.
+            if travel > 60 {
                 setChrome(hidden: true, in: view)
-            } else if travel < -24 {
+            } else if travel < -40 {
                 setChrome(hidden: false, in: view)
             }
         }
@@ -417,4 +447,51 @@ struct SafariSheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+}
+
+/// A web view whose page never moves when Quiosc's bar hides or shows.
+///
+/// It sits under the bars at one fixed size, and the space the bars cover is
+/// a fixed scroll inset. WebKit is also told that strip is covered
+/// (`obscuredContentInsets`), so the site's own sticky header sits below
+/// Quiosc's bar instead of behind it. The inset is measured
+/// while the bar shows and kept when it hides, so the bar slides over the
+/// page instead of the page moving or re-laying out.
+final class SteadyWebView: WKWebView {
+    var topInset: CGFloat = 0 {
+        didSet { if topInset != oldValue { applyInsets() } }
+    }
+
+    override init(frame: CGRect, configuration: WKWebViewConfiguration) {
+        super.init(frame: frame, configuration: configuration)
+        scrollView.contentInsetAdjustmentBehavior = .never
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        applyInsets()
+    }
+
+    private func applyInsets() {
+        // The home indicator does not change with the bars.
+        let bottom = window?.safeAreaInsets.bottom ?? 0
+        let insets = UIEdgeInsets(top: topInset, left: 0, bottom: bottom, right: 0)
+        if #available(iOS 26.0, *) {
+            let covered = UIEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
+            if obscuredContentInsets != covered { obscuredContentInsets = covered }
+        }
+        let scroll = scrollView
+        guard scroll.contentInset != insets else { return }
+        // Only the first measurement, at the top of the page: keep the page's
+        // top edge just under the bar. Mid-story nothing is moved.
+        let atTop = scroll.contentOffset.y <= -scroll.contentInset.top + 1
+        scroll.contentInset = insets
+        scroll.verticalScrollIndicatorInsets = insets
+        if atTop {
+            scroll.contentOffset = CGPoint(x: scroll.contentOffset.x, y: -insets.top)
+        }
+    }
 }
