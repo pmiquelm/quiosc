@@ -23,9 +23,12 @@ struct ReadableWebView: View {
     /// Resume mid-story in the Reader view: the paragraph at the top of the screen.
     var startParagraph: Int? = nil
     var onParagraph: ((Int) -> Void)? = nil
+    /// Usage: told which view shows the story, so it can measure words read.
+    var tracker: ReadingTracker? = nil
 
     @AppStorage(ReaderSettings.enabledKey) private var readerOn = false
     @State private var handle = WebViewHandle()
+    @State private var readerHandle = WebViewHandle()
     @State private var phase: Phase = .pageLoading
     @State private var page: ReaderExtractor.Page?
     @State private var extraction: Task<Void, Never>?
@@ -62,7 +65,8 @@ struct ReadableWebView: View {
                 NativeReaderView(
                     html: NativeReaderPage.html(for: page, article: article),
                     startParagraph: startParagraph,
-                    onParagraph: onParagraph
+                    onParagraph: onParagraph,
+                    handle: readerHandle
                 ) { link in
                     linkURL = link
                 }
@@ -102,10 +106,15 @@ struct ReadableWebView: View {
             if on {
                 // Turned on after the page loaded (or after a page with nothing to read): try now.
                 if page == nil, phase == .pageLoaded || phase == .extracted { extract() }
+                // Made with Reader off, for the word count: the page is still playing.
+                if page != nil { handle.webView?.pauseAllMediaPlayback(completionHandler: nil) }
             } else {
                 withAnimation { showNoReader = false }
             }
         }
+        .onAppear(perform: updateTracker)
+        .onChange(of: page?.id) { _, _ in updateTracker() }
+        .onChange(of: readerOn) { _, _ in updateTracker() }
         .navigationDestination(item: $linkURL) { link in
             ReadableWebView(url: link)
                 .navigationBarTitleDisplayMode(.inline)
@@ -136,7 +145,31 @@ struct ReadableWebView: View {
 
     private func pageFinished() {
         phase = .pageLoaded
-        if readerOn { extract() }
+        if readerOn || (tracker != nil && isStoryOnScreen) { extract() }
+    }
+
+    /// The Usage tab measures words read on the Reader copy of the story, so
+    /// the copy is made even with Reader off (it is not shown then).
+    private var isStoryOnScreen: Bool {
+        guard let story = article?.url, let shown = handle.webView?.url else { return false }
+        return isStory(shown, story)
+    }
+
+    private func isStory(_ shown: URL, _ story: URL) -> Bool {
+        let shown = canonicalArticleURL(shown)
+        return PrefetchSettings.siteKey(shown) == PrefetchSettings.siteKey(story) && shown.path == story.path
+    }
+
+    /// Which view the owner is reading, for the tracker. A page followed from
+    /// the story, in the same view, is not the story and counts no words.
+    private func updateTracker() {
+        guard let tracker else { return }
+        guard let story = article?.url, let page, let shown = page.url, isStory(shown, story) else {
+            // Still watch the view that is on screen, for the idle check.
+            tracker.show(.page(readerOn && page != nil ? readerHandle : handle))
+            return
+        }
+        tracker.show(readerOn ? .document(readerHandle) : .live(handle, page))
     }
 
     /// The Safari-sheet button on the page itself takes over from here.
@@ -167,7 +200,7 @@ struct ReadableWebView: View {
             phase = .extracted
             if result != nil {
                 // The page keeps running underneath; keep it quiet.
-                webView.pauseAllMediaPlayback(completionHandler: nil)
+                if readerOn { webView.pauseAllMediaPlayback(completionHandler: nil) }
             } else if readerOn {
                 flashNoReader()
             }

@@ -11,11 +11,16 @@ struct ArticleDetailView: View {
     /// Read once, so saving the place while scrolling does not redraw this view.
     @State private var startParagraph: Int?
     @State private var startFraction: Double?
+    /// Usage: words read and time on this story.
+    @StateObject private var tracker: ReadingTracker
+    @State private var nativeHandle = WebViewHandle()
+    @Environment(\.scenePhase) private var scenePhase
 
     init(article: Article) {
         _article = Bindable(article)
         _startParagraph = State(initialValue: article.readingParagraph)
         _startFraction = State(initialValue: article.readingFraction)
+        _tracker = StateObject(wrappedValue: ReadingTracker(article: article))
     }
 
     var body: some View {
@@ -45,10 +50,18 @@ struct ArticleDetailView: View {
             }
             .onAppear {
                 if !article.isRead { article.isRead = true }
+                // Web stories tell the tracker what is on screen from ReadableWebView.
+                if article.nativeBodyHTML != nil { tracker.show(.document(nativeHandle)) }
+                tracker.resume()
                 // iOS may have purged Caches; forget a path whose file is gone.
                 if article.archivePath != nil, ArticleArchive.existingFile(for: article) == nil {
                     article.archivePath = nil
                 }
+            }
+            // Also when a link followed from the story covers it.
+            .onDisappear { tracker.pause() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { ReadingLog.shared.saveNow() }
             }
     }
 
@@ -58,7 +71,8 @@ struct ArticleDetailView: View {
             NativeReaderView(
                 html: NativeReaderPage.html(for: article, bodyHTML: bodyHTML),
                 startParagraph: startParagraph,
-                onParagraph: { [article] in article.readingParagraph = $0 }
+                onParagraph: { [article] in article.readingParagraph = $0 },
+                handle: nativeHandle
             ) { url in
                 linkURL = url
             }
@@ -72,7 +86,8 @@ struct ArticleDetailView: View {
                 startFraction: startFraction,
                 onScrollFraction: { [article] in article.readingFraction = $0 },
                 startParagraph: startParagraph,
-                onParagraph: { [article] in article.readingParagraph = $0 }
+                onParagraph: { [article] in article.readingParagraph = $0 },
+                tracker: tracker
             )
         } else {
             ContentUnavailableView("This story has no link", systemImage: "link")
