@@ -169,8 +169,16 @@ final class ReadingTrackerScriptTests: XCTestCase {
         return view
     }
 
+    /// A web view outside a window sometimes applies the scroll a moment
+    /// later, so the measurement saw the top of the page (flaky on CI, twice
+    /// on 2026-11-30). Wait until the page reports it is where it was sent.
     private func scroll(_ view: WKWebView, to y: Int) async {
-        _ = try? await view.evaluateJavaScript("window.scrollTo(0, \(y)); 0")
+        for _ in 0..<50 {
+            let at = try? await view.evaluateJavaScript("window.scrollTo(0, \(y)); document.body.offsetHeight; window.scrollY") as? NSNumber
+            if let at, abs(at.intValue - y) <= 1 { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("page did not scroll to \(y)")
     }
 
     private func paragraphs(_ n: Int, prefix: String) -> String {
