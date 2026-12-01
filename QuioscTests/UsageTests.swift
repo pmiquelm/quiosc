@@ -165,7 +165,8 @@ final class ReadingTrackerScriptTests: XCTestCase {
         let done = expectation(description: "loaded")
         loader.done = done
         view.loadHTMLString(html, baseURL: nil)
-        await fulfillment(of: [done], timeout: 15)
+        // The first page also starts the web engine, which can take a while on CI.
+        await fulfillment(of: [done], timeout: 60)
         return view
     }
 
