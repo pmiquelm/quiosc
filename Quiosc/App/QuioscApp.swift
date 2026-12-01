@@ -51,6 +51,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         QuioscHTTP.configureImageCache()
+        BackgroundRefresh.registerOvernight()
         UNUserNotificationCenter.current().delegate = self
         return true
     }

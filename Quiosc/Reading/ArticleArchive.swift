@@ -139,7 +139,9 @@ enum ArticleArchive {
 /// Never two loads at once.
 @MainActor
 final class ArchivePrefetcher: NSObject, ObservableObject {
-    static weak var current: ArchivePrefetcher?
+    /// Strong: the overnight task may launch the app with no screen, and the
+    /// task needs this object for as long as the app runs.
+    static private(set) var current: ArchivePrefetcher?
 
     /// A page that has not finished by then is skipped for this run.
     static let pageTimeout: Duration = .seconds(30)
@@ -157,6 +159,8 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
     private var timeoutTask: Task<Void, Never>?
     private var mainFrameFailed = false
     private var rerunRequested = false
+    /// Set for the overnight task, which runs with the app off screen.
+    private var inBackground = false
 
     init(container: ModelContainer) {
         self.container = container
@@ -189,17 +193,25 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
 
     // MARK: Run
 
-    func run() async {
+    /// `inBackground`: the overnight task, with the app off screen. It keeps
+    /// every other rule (prefetch on, Wi-Fi unless cellular is allowed, sites
+    /// the owner has opened) and stops when the task is cancelled.
+    func run(inBackground: Bool = false) async {
         guard PrefetchSettings.enabled else { return }
         guard !isRunning else {
             rerunRequested = true
             return
         }
-        guard canContinue() else { return }
+        self.inBackground = inBackground
+        guard canContinue() else {
+            self.inBackground = false
+            return
+        }
 
         isRunning = true
         defer {
             isRunning = false
+            self.inBackground = false
             webView = nil
         }
 
@@ -265,7 +277,8 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
 
     private func canContinue() -> Bool {
         guard PrefetchSettings.enabled else { return false }
-        guard UIApplication.shared.applicationState == .active else { return false }
+        guard !Task.isCancelled else { return false }
+        guard inBackground || UIApplication.shared.applicationState == .active else { return false }
         let path = pathMonitor.currentPath
         guard path.status == .satisfied else { return false }
         if path.isExpensive || path.usesInterfaceType(.cellular) {
@@ -324,6 +337,11 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
                 self?.finish(false)
             }
         }
+    }
+
+    /// The overnight task ran out of time: give up on the page being loaded.
+    func stopCurrentPage() {
+        finish(false)
     }
 
     private func finish(_ ok: Bool) {

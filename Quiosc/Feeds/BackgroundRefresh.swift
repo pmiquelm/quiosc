@@ -2,22 +2,76 @@ import BackgroundTasks
 import Foundation
 import os
 
-/// Best effort only. Do not promise new papers while the phone is locked.
+/// Two background jobs, both best effort: iOS decides when (and whether)
+/// they run, and runs neither if the owner swipes Quiosc away or turns off
+/// Background App Refresh. Do not promise new papers at a clock time.
+///
+/// - `identifier` (`BGAppRefreshTask`): a short headline refresh, about hourly
+///   at the earliest. Seconds of time, so no saved pages.
+/// - `overnightIdentifier` (`BGProcessingTask`, DESIGN.md "Overnight cache"):
+///   on Wi-Fi or any network, and only while charging, usually overnight. A
+///   full refresh (headlines, Guardian and Ara text), then the same offline
+///   queue as in the app, until iOS calls time.
 enum BackgroundRefresh {
     static let identifier = "com.miquelmir.quiosc.refresh"
+    static let overnightIdentifier = "com.miquelmir.quiosc.overnight"
 
+    /// When each job last ran, for Settings › Reading offline, so the owner
+    /// can see whether iOS ran them at all. Seconds since 1970.
+    static let lastRefreshKey = "background.lastRefresh"
+    static let lastOvernightKey = "background.lastOvernight"
+
+    /// Both, whenever the app leaves the screen and after each run.
     static func schedule() {
-        let request = BGAppRefreshTaskRequest(identifier: identifier)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 60 * 60)
+        let refresh = BGAppRefreshTaskRequest(identifier: identifier)
+        refresh.earliestBeginDate = Date(timeIntervalSinceNow: 60 * 60)
+        submit(refresh)
+
+        let overnight = BGProcessingTaskRequest(identifier: overnightIdentifier)
+        overnight.requiresNetworkConnectivity = true
+        overnight.requiresExternalPower = true
+        overnight.earliestBeginDate = Date(timeIntervalSinceNow: 2 * 60 * 60)
+        submit(overnight)
+    }
+
+    private static func submit(_ request: BGTaskRequest) {
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
-            Logger.refresh.info("background refresh not scheduled: \(String(describing: type(of: error)), privacy: .public)")
+            Logger.refresh.info("\(request.identifier, privacy: .public) not scheduled: \(String(describing: type(of: error)), privacy: .public)")
         }
     }
 
     static func run() async {
         schedule()
         await RefreshCoordinator.current?.refreshAll()
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastRefreshKey)
+    }
+
+    /// Must be called before the app finishes launching.
+    static func registerOvernight() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: overnightIdentifier, using: nil) { task in
+            guard let task = task as? BGProcessingTask else { return }
+            Task { @MainActor in runOvernight(task) }
+        }
+    }
+
+    @MainActor
+    private static func runOvernight(_ task: BGProcessingTask) {
+        schedule()
+        let work = Task { @MainActor in
+            // Without the prefetch hook: the queue runs here, in this task.
+            await RefreshCoordinator.current?.refreshAll(thenPrefetch: false)
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastOvernightKey)
+            await ArchivePrefetcher.current?.run(inBackground: true)
+            Logger.refresh.info("overnight run finished, cancelled: \(Task.isCancelled, privacy: .public)")
+            task.setTaskCompleted(success: !Task.isCancelled)
+        }
+        task.expirationHandler = {
+            Task { @MainActor in
+                work.cancel()
+                ArchivePrefetcher.current?.stopCurrentPage()
+            }
+        }
     }
 }

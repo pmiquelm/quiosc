@@ -8,7 +8,8 @@ import os
 @MainActor
 final class RefreshCoordinator: ObservableObject {
     /// For the background task, which has no SwiftUI environment.
-    static weak var current: RefreshCoordinator?
+    /// Strong, for the same reason as `ArchivePrefetcher.current`.
+    static private(set) var current: RefreshCoordinator?
 
     static let foregroundStaleness: TimeInterval = 5 * 60
     static let retentionDays = 14
@@ -37,15 +38,16 @@ final class RefreshCoordinator: ObservableObject {
         await refreshAll()
     }
 
-    /// Pull to refresh, and the background task.
-    func refreshAll() async {
+    /// Pull to refresh, and the background tasks. The overnight task runs the
+    /// prefetch itself (`thenPrefetch: false`), so it knows when it is done.
+    func refreshAll(thenPrefetch: Bool = true) async {
         do {
             try FeedCatalog.seed(into: context)
         } catch {
             Logger.refresh.error("seed failed: \(String(describing: type(of: error)), privacy: .public)")
         }
         await refresh(using: makeSources())
-        if let hook = onRefreshFinished {
+        if thenPrefetch, let hook = onRefreshFinished {
             Task { await hook() }
         }
     }
