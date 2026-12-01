@@ -15,6 +15,13 @@ enum PrefetchSettings {
     /// A new key: the old "prefetch.count" meant stories overall.
     static let countKey = "prefetch.countPerPaper"
     static let cellularKey = "prefetch.allowCellular"
+    /// Owner request 2026-12-01: every saved (read later) story is kept on
+    /// the phone too, whatever its age or place in the list. On by default.
+    static let keepSavedKey = "prefetch.keepSaved"
+
+    static var keepSaved: Bool {
+        UserDefaults.standard.object(forKey: keepSavedKey) as? Bool ?? true
+    }
 
     static let defaultCount = 10
     static let countRange = 5...20
@@ -235,11 +242,14 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
             }
             let top = topWebStories(perPaper: PrefetchSettings.count)
             let onPhone = top.filter { ArticleArchive.existingFile(for: $0) != nil }.count
+            let savedStories = savedWebStories()
+            let savedOnPhone = savedStories.filter { ArticleArchive.existingFile(for: $0) != nil }.count
             lastSummary = PrefetchSettings.readySites.isEmpty
                 ? "Open a story from each paper once to start saving its top stories."
                 : "\(onPhone) of \(top.count) top stories (\(PrefetchSettings.count) per paper) are on this phone."
+                    + (savedStories.isEmpty ? "" : " Saved: \(savedOnPhone) of \(savedStories.count).")
             Logger.reading.info("prefetch: saved \(saved), failed \(failed), on phone \(onPhone)")
-            Diagnostics.shared.log(.offline, "done: saved \(saved), not saved \(failed), \(onPhone) of \(top.count) top stories on the phone")
+            Diagnostics.shared.log(.offline, "done: saved \(saved), not saved \(failed), \(onPhone) of \(top.count) top stories and \(savedOnPhone) of \(savedStories.count) saved stories on the phone")
         } while rerunRequested && canContinue()
     }
 
@@ -254,9 +264,30 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         lastSummary = nil
     }
 
-    /// Each paper's top stories, skipping rows whose archive is already on disk.
+    /// Saved stories first (the owner asked for those), then each paper's
+    /// top stories, skipping rows whose archive is already on disk.
     func candidates(perPaper: Int) -> [Article] {
-        topWebStories(perPaper: perPaper).filter { ArticleArchive.existingFile(for: $0) == nil }
+        var seen = Set<String>()
+        return (savedWebStories() + topWebStories(perPaper: perPaper)).filter {
+            seen.insert($0.canonicalURL).inserted && ArticleArchive.existingFile(for: $0) == nil
+        }
+    }
+
+    /// Every saved story that opens as a web page on a site the owner has
+    /// opened, newest first. No age or filter limit: saving it is the choice.
+    private func savedWebStories() -> [Article] {
+        guard PrefetchSettings.keepSaved else { return [] }
+        let ready = PrefetchSettings.readySites
+        let rows = (try? context.fetch(FetchDescriptor<Article>(
+            predicate: #Predicate { $0.isSaved == true },
+            sortBy: Article.newestFirst
+        ))) ?? []
+        return rows.filter { article in
+            guard article.nativeBodyHTML == nil,
+                  let url = article.url, url.scheme == "https",
+                  let site = PrefetchSettings.siteKey(url) else { return false }
+            return ready.contains(site)
+        }
     }
 
     /// Each paper's list as its Papers page shows it (newest first, its
@@ -378,6 +409,13 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
                 self?.finish(false)
             }
         }
+    }
+
+    /// A story was just saved: keep it on the phone too (if the setting is on).
+    /// Runs the queue, which puts saved stories first.
+    static func saveSoon() {
+        guard PrefetchSettings.keepSaved, let current else { return }
+        Task { await current.run() }
     }
 
     /// The overnight task ran out of time: give up on the page being loaded.

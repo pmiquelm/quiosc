@@ -38,6 +38,7 @@ struct ArticleDetailView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         article.isSaved.toggle()
+                        if article.isSaved { ArchivePrefetcher.saveSoon() }
                     } label: {
                         Label(article.isSaved ? "Unsave" : "Save", systemImage: article.isSaved ? "bookmark.fill" : "bookmark")
                     }

@@ -94,6 +94,7 @@ extension View {
         swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
                 withAnimation { article.isSaved.toggle() }
+                if article.isSaved { ArchivePrefetcher.saveSoon() }
             } label: {
                 Label(
                     article.isSaved ? "Unsave" : "Save",

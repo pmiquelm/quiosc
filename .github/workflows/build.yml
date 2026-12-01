@@ -24,7 +24,7 @@ jobs:
     runs-on: xcode-27  # iOS 27 SDK, required for App Store uploads from April 2027 (ITMS-90725)
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Select Xcode
         run: ci/select-xcode.sh
@@ -58,12 +58,16 @@ jobs:
             > build/xcodebuild.log 2>&1
           status=$?
           grep -E '(error:|Test Case.*(passed|failed)|\*\* )' build/xcodebuild.log | head -300
+          # Compiler warnings in our own code, as annotations on the run page.
+          grep -oE "$GITHUB_WORKSPACE/[^:]+\.swift:[0-9]+:[0-9]+: warning: .*" build/xcodebuild.log \
+            | sed -E "s#^$GITHUB_WORKSPACE/##" | sort -u | head -50 \
+            | sed -E 's#^([^:]+):([0-9]+):([0-9]+): warning: (.*)$#::warning file=\1,line=\2,col=\3::\4#' || true
           [ $status -eq 0 ] || tail -60 build/xcodebuild.log
           exit $status
 
       - name: Upload logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: test-logs
           path: |
@@ -80,7 +84,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install App Store Connect API key
         env:
@@ -181,7 +185,7 @@ jobs:
       # download artifacts, and GitHub's secret masking covers the console, not files.
       - name: Upload logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: testflight-logs
           path: build/*.log
