@@ -78,9 +78,10 @@ enum PrefetchSettings {
 
     /// Bumped when old archives must be thrown away. v2: build 4's archives
     /// were taken before the cookie banner was answered. v3: archives saved
-    /// before the ad blocker still carry ads.
+    /// before the ad blocker still carry ads. v4: copies saved before the
+    /// readable-article check may be blank (white page on 2026-12-01).
     static let archiveVersionKey = "prefetch.archiveVersion"
-    static let archiveVersion = 3
+    static let archiveVersion = 4
 }
 
 /// On-disk web archives of logged-in publisher pages. The bytes live in
@@ -294,6 +295,13 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         let view = await loader()
         guard await load(url, in: view) else { return false }
         try? await Task.sleep(for: Self.settleDelay)
+        // Only a page with an article on it: not a blank page, a bot check
+        // ("Just a moment…"), a login wall or a paywall teaser. The same test
+        // as Reader; nothing from it is kept.
+        guard await ReaderExtractor.extract(from: view) != nil else {
+            Logger.reading.info("prefetch: no article on the page, not saved")
+            return false
+        }
         // The read time on the row, if the page states it (metadata only).
         if let facts = await ReadTime.pageFacts(in: view) { article.apply(facts) }
 

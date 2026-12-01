@@ -1,6 +1,7 @@
 import SafariServices
 import SwiftUI
 import WebKit
+import os
 
 /// The publisher's own page, inside Quiosc. `WKWebsiteDataStore.default()`
 /// is this app's own cookie jar (not Safari's): the owner logs in once per
@@ -153,9 +154,12 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         let archiveData = archiveFile.flatMap { try? Data(contentsOf: $0) }
         context.coordinator.isArchive = archiveData != nil
         let url = url
+        let coordinator = context.coordinator
+        coordinator.archiveFile = archiveFile
         let load: () -> Void = { [weak view] in
             guard let view else { return }
             if let archiveData {
+                coordinator.watchArchive(in: view)
                 view.load(archiveData, mimeType: ArticleArchive.mimeType, characterEncodingName: "utf-8", baseURL: url)
             } else {
                 view.load(URLRequest(url: url))
@@ -208,6 +212,16 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         var onFailure: (URL?) -> Void
         var onLeaveLivePage: ((WKWebView) -> Void)?
         var isArchive = false
+        var archiveFile: URL?
+        /// The saved copy's own load is under way. Its page scripts stay off:
+        /// the copy is the page as it was already drawn, and the site's
+        /// scripts running again over it (offline, or on stale data) could
+        /// blank it, which is the white page seen on 2026-12-01.
+        private var archiveLoading = false
+        /// A saved copy that shows less text than this is not the story
+        /// (a blank page, a "Just a moment…" check): drop it and load live.
+        static let archiveMinimumText = 200
+        static let archiveTimeout: Duration = .seconds(6)
         /// The page on screen came back as an HTTP error. Reset when the next page starts.
         private(set) var mainFrameFailed = false
         /// The live page finished loading at least once without an HTTP error.
@@ -245,6 +259,36 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
             self.onProgress = onProgress
             self.onFailure = onFailure
             self.onLeaveLivePage = onLeaveLivePage
+        }
+
+        func watchArchive(in view: WKWebView) {
+            archiveLoading = true
+            Task { @MainActor [weak self, weak view] in
+                try? await Task.sleep(for: Self.archiveTimeout)
+                guard let self, let view, self.isArchive, self.archiveLoading else { return }
+                self.abandonArchive(view, reason: "timed out")
+            }
+        }
+
+        /// The saved copy is no good: delete it (the prefetcher saves a new
+        /// one later) and show the live page instead.
+        private func abandonArchive(_ view: WKWebView, reason: String) {
+            isArchive = false
+            archiveLoading = false
+            if let archiveFile { try? FileManager.default.removeItem(at: archiveFile) }
+            Logger.reading.info("saved copy dropped: \(reason, privacy: .public)")
+            if let storyURL { view.load(URLRequest(url: storyURL)) }
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            preferences: WKWebpagePreferences,
+            decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
+        ) {
+            // Quiosc's own scripts (bar hiding, resume, word count) still run.
+            preferences.allowsContentJavaScript = !(isArchive && archiveLoading)
+            decisionHandler(.allow, preferences)
         }
 
         func observe(_ view: WKWebView) {
@@ -371,10 +415,12 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            if isArchive, archiveLoading { return abandonArchive(webView, reason: "did not load") }
             report(error)
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            if isArchive, archiveLoading { return abandonArchive(webView, reason: "did not load") }
             report(error)
         }
 
@@ -398,6 +444,21 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
             // An HTTP error page: already reported as a failure. No scroll
             // restore and no Reader extraction of the error page.
             guard !mainFrameFailed else { return }
+            guard isArchive, archiveLoading else { return pageLoaded(webView) }
+            archiveLoading = false
+            let script = "(document.body && document.body.innerText || '').trim().length"
+            webView.evaluateJavaScript(script) { [weak self, weak webView] result, _ in
+                guard let self, let webView else { return }
+                let characters = (result as? NSNumber)?.intValue ?? 0
+                if characters < Self.archiveMinimumText {
+                    self.abandonArchive(webView, reason: "blank (\(characters) characters)")
+                } else {
+                    self.pageLoaded(webView)
+                }
+            }
+        }
+
+        private func pageLoaded(_ webView: WKWebView) {
             loadedOK = true
             restore(in: webView)
             onPageFinished?()
