@@ -84,6 +84,7 @@ struct ReadableWebView: View {
                 }
                 .id(page.id)
                 .ignoresSafeArea(edges: .bottom)
+                .readerBackdrop()
             } else if showsCover {
                 cover
             }
@@ -141,10 +142,11 @@ struct ReadableWebView: View {
 
     private var cover: some View {
         ZStack {
-            Color(uiColor: .systemBackground)
+            Color(uiColor: NativeReaderPage.background)
             ProgressView("Loading")
         }
         .ignoresSafeArea(edges: .bottom)
+        .readerBackdrop()
         .task {
             // A slow page (or one that never finishes) is shown as it is.
             try? await Task.sleep(for: .seconds(8))

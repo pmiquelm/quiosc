@@ -78,6 +78,7 @@ struct ArticleDetailView: View {
                 linkURL = url
             }
             .ignoresSafeArea(edges: .bottom)
+            .readerBackdrop()
         } else if let url = article.url {
             ReadableWebView(
                 url: url,
