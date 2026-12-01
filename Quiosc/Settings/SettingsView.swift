@@ -64,6 +64,16 @@ struct SettingsView: View {
                     Label("Limits and shield", systemImage: "hourglass")
                 }
             }
+
+            Section {
+                NavigationLink {
+                    DiagnosticsView()
+                } label: {
+                    Label("Diagnostics", systemImage: "stethoscope")
+                }
+            } footer: {
+                Text("What the app has been doing, to copy and send when something isn’t working.")
+            }
         }
         .navigationTitle("Settings")
     }

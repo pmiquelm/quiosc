@@ -162,6 +162,8 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
     private var rerunRequested = false
     /// Set for the overnight task, which runs with the app off screen.
     private var inBackground = false
+    /// Why the last page load failed, for Diagnostics.
+    private var lastLoadProblem = ""
 
     init(container: ModelContainer) {
         self.container = container
@@ -205,6 +207,7 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         }
         self.inBackground = inBackground
         guard canContinue() else {
+            Diagnostics.shared.log(.offline, "not started\(inBackground ? " (background)" : ""): \(stopReason())")
             self.inBackground = false
             return
         }
@@ -221,8 +224,13 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
             let queue = candidates(perPaper: PrefetchSettings.count)
             var saved = 0
             var failed = 0
+            let ready = PrefetchSettings.readySites.sorted().joined(separator: ", ")
+            Diagnostics.shared.log(.offline, "run\(inBackground ? " (background)" : ""): \(queue.count) to save, \(PrefetchSettings.count) per paper, sites opened: \(ready.isEmpty ? "none" : ready)")
             for article in queue {
-                guard canContinue() else { break }
+                guard canContinue() else {
+                    Diagnostics.shared.log(.offline, "stopped: \(stopReason())")
+                    break
+                }
                 if await archive(article) { saved += 1 } else { failed += 1 }
             }
             let top = topWebStories(perPaper: PrefetchSettings.count)
@@ -231,6 +239,7 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
                 ? "Open a story from each paper once to start saving its top stories."
                 : "\(onPhone) of \(top.count) top stories (\(PrefetchSettings.count) per paper) are on this phone."
             Logger.reading.info("prefetch: saved \(saved), failed \(failed), on phone \(onPhone)")
+            Diagnostics.shared.log(.offline, "done: saved \(saved), not saved \(failed), \(onPhone) of \(top.count) top stories on the phone")
         } while rerunRequested && canContinue()
     }
 
@@ -276,6 +285,17 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         return PrefetchSettings.topPerPaper(eligible, perPaper: perPaper) { $0.publication }
     }
 
+    /// The first rule `canContinue` fails, in words.
+    private func stopReason() -> String {
+        if !PrefetchSettings.enabled { return "offline saving is off" }
+        if Task.isCancelled { return "background time ran out" }
+        if !inBackground, UIApplication.shared.applicationState != .active { return "app not in front" }
+        let path = pathMonitor.currentPath
+        if path.status != .satisfied { return "no network" }
+        if path.isExpensive || path.usesInterfaceType(.cellular) { return "on cellular (not allowed)" }
+        return "unknown"
+    }
+
     private func canContinue() -> Bool {
         guard PrefetchSettings.enabled else { return false }
         guard !Task.isCancelled else { return false }
@@ -292,14 +312,22 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
 
     private func archive(_ article: Article) async -> Bool {
         guard let url = article.url else { return false }
+        let started = ContinuousClock.now
+        let name = Diagnostics.short(url)
         let view = await loader()
-        guard await load(url, in: view) else { return false }
+        lastLoadProblem = ""
+        guard await load(url, in: view) else {
+            Diagnostics.shared.log(.offline, "not saved \(name): \(lastLoadProblem.isEmpty ? "did not load" : lastLoadProblem) (\(Diagnostics.seconds(since: started)))")
+            return false
+        }
         try? await Task.sleep(for: Self.settleDelay)
         // Only a page with an article on it: not a blank page, a bot check
         // ("Just a moment…"), a login wall or a paywall teaser. The same test
         // as Reader; nothing from it is kept.
         guard await ReaderExtractor.extract(from: view) != nil else {
             Logger.reading.info("prefetch: no article on the page, not saved")
+            let title = (view.title ?? "").prefix(60)
+            Diagnostics.shared.log(.offline, "not saved \(name): no article on the page (title \"\(title)\")")
             return false
         }
         // The read time on the row, if the page states it (metadata only).
@@ -310,10 +338,14 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
                 continuation.resume(returning: try? result.get())
             }
         }
-        guard let data, !data.isEmpty else { return false }
+        guard let data, !data.isEmpty else {
+            Diagnostics.shared.log(.offline, "not saved \(name): WebKit made no archive")
+            return false
+        }
         do {
             try ArticleArchive.write(data, for: article)
             try context.save()
+            Diagnostics.shared.log(.offline, "saved \(name), \(data.count / 1024) KB (\(Diagnostics.seconds(since: started)))")
             return true
         } catch {
             Logger.reading.error("prefetch write failed: \(String(describing: type(of: error)), privacy: .public)")
@@ -342,6 +374,7 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
             timeoutTask = Task { [weak self] in
                 try? await Task.sleep(for: Self.pageTimeout)
                 guard !Task.isCancelled else { return }
+                self?.lastLoadProblem = "timed out after \(Self.pageTimeout)"
                 self?.finish(false)
             }
         }
@@ -349,6 +382,7 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
 
     /// The overnight task ran out of time: give up on the page being loaded.
     func stopCurrentPage() {
+        lastLoadProblem = "background time ran out"
         finish(false)
     }
 
@@ -372,6 +406,7 @@ extension ArchivePrefetcher: WKNavigationDelegate, WKUIDelegate {
            let http = navigationResponse.response as? HTTPURLResponse,
            http.statusCode >= 400 {
             mainFrameFailed = true
+            lastLoadProblem = "HTTP \(http.statusCode)"
         }
         decisionHandler(.allow)
     }
@@ -390,6 +425,7 @@ extension ArchivePrefetcher: WKNavigationDelegate, WKUIDelegate {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         self.webView = nil
+        lastLoadProblem = "web page process ended"
         finish(false)
     }
 
@@ -407,6 +443,7 @@ extension ArchivePrefetcher: WKNavigationDelegate, WKUIDelegate {
         let ns = error as NSError
         // -999 is a cancelled load (a redirect replacing it), not a failure.
         if ns.domain == NSURLErrorDomain, ns.code == NSURLErrorCancelled { return }
+        lastLoadProblem = "error \(ns.domain) \(ns.code)"
         finish(false)
     }
 }

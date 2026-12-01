@@ -155,3 +155,20 @@ final class PrefetchOrderTests: XCTestCase {
         XCTAssertEqual(top.map { "\($0.0.rawValue)\($0.1)" }, ["economist1", "nyt1", "ara1", "economist2", "nyt2"])
     }
 }
+
+final class DiagnosticsTests: XCTestCase {
+    func testKeepsTheNewestLinesOnly() {
+        let d = Diagnostics(fileURL: nil)
+        for i in 0..<(Diagnostics.maxLines + 5) { d.log(.app, "event \(i)") }
+        let lines = d.allLines
+        XCTAssertEqual(lines.count, Diagnostics.maxLines)
+        XCTAssertTrue(lines.last?.hasSuffix("[app] event \(Diagnostics.maxLines + 4)") ?? false)
+        XCTAssertTrue(lines.first?.hasSuffix("[app] event 5") ?? false)
+    }
+
+    func testURLsLoseSchemeAndQuery() {
+        let url = URL(string: "https://www.economist.com/britain/2026/11/30/story?api-key=secret#x")
+        XCTAssertEqual(Diagnostics.short(url), "economist.com/britain/2026/11/30/story")
+        XCTAssertEqual(Diagnostics.short(nil), "?")
+    }
+}

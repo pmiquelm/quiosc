@@ -80,6 +80,10 @@ final class RefreshCoordinator: ObservableObject {
         isRefreshing = true
         lastAttemptAt = Date()
         defer { isRefreshing = false }
+        let started = ContinuousClock.now
+        let before = (try? context.fetchCount(FetchDescriptor<Article>())) ?? 0
+        var ok = 0
+        var failures: [String] = []
 
         await withTaskGroup(of: SourceResult.self) { group in
             for source in sources {
@@ -94,8 +98,17 @@ final class RefreshCoordinator: ObservableObject {
             }
             for await result in group {
                 persist(result)
+                if let message = result.errorDescription {
+                    let name = URL(string: result.sourceID).flatMap { $0.host == nil ? nil : Diagnostics.short($0) } ?? result.sourceID
+                    failures.append("\(name): \(message)")
+                } else {
+                    ok += 1
+                }
             }
         }
+        let after = (try? context.fetchCount(FetchDescriptor<Article>())) ?? 0
+        Diagnostics.shared.log(.refresh, "\(ok) of \(sources.count) sources ok, \(max(0, after - before)) new stories, \(Diagnostics.seconds(since: started))"
+            + (failures.isEmpty ? "" : ". Failed: " + failures.sorted().joined(separator: "; ")))
         prune()
     }
 

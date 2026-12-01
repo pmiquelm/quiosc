@@ -277,6 +277,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
             archiveLoading = false
             if let archiveFile { try? FileManager.default.removeItem(at: archiveFile) }
             Logger.reading.info("saved copy dropped: \(reason, privacy: .public)")
+            Diagnostics.shared.log(.page, "saved copy of \(Diagnostics.short(storyURL)) dropped, \(reason); loading live")
             if let storyURL { view.load(URLRequest(url: storyURL)) }
         }
 
@@ -433,6 +434,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
                let http = navigationResponse.response as? HTTPURLResponse,
                http.statusCode >= 400 {
                 mainFrameFailed = true
+                Diagnostics.shared.log(.page, "HTTP \(http.statusCode) from \(Diagnostics.short(http.url))")
                 // The error page still shows, so Reader is told now, not on didFinish.
                 onFailure(Self.sheetURL(http.url))
                 onPageFailed?()
@@ -450,6 +452,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
             webView.evaluateJavaScript(script) { [weak self, weak webView] result, _ in
                 guard let self, let webView else { return }
                 let characters = (result as? NSNumber)?.intValue ?? 0
+                Diagnostics.shared.log(.page, "opened saved copy of \(Diagnostics.short(self.storyURL)): \(characters) characters of text")
                 if characters < Self.archiveMinimumText {
                     self.abandonArchive(webView, reason: "blank (\(characters) characters)")
                 } else {
@@ -465,6 +468,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            Diagnostics.shared.log(.page, "web page process ended on \(Diagnostics.short(webView.url)); reloading")
             webView.reload()
         }
 
@@ -485,6 +489,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
             let ns = error as NSError
             // -999 is a cancelled load (a redirect or a new tap), not a refusal.
             if ns.domain == NSURLErrorDomain, ns.code == NSURLErrorCancelled { return }
+            Diagnostics.shared.log(.page, "did not load \(Diagnostics.short(ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL)): error \(ns.domain) \(ns.code)")
             onFailure(Self.sheetURL(ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL))
             onPageFailed?()
         }

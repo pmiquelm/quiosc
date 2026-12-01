@@ -110,6 +110,7 @@ enum ContentBlocker {
                 store.compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: rulesJSON) { list, error in
                     if error != nil {
                         Logger.reading.error("content blocker failed to compile")
+                        Diagnostics.shared.log(.page, "ad blocker rules failed to compile")
                     }
                     continuation.resume(returning: list)
                 }

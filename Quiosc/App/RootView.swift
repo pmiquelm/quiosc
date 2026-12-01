@@ -56,6 +56,7 @@ struct RootView: View {
                 Task { await coordinator.refreshIfStale() }
             case .background:
                 BackgroundRefresh.schedule()
+                Diagnostics.shared.flush()
             default:
                 break
             }

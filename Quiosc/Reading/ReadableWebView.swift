@@ -207,6 +207,7 @@ struct ReadableWebView: View {
                 // The page keeps running underneath; keep it quiet.
                 if readerOn { webView.pauseAllMediaPlayback(completionHandler: nil) }
             } else if readerOn {
+                Diagnostics.shared.log(.reader, "no Reader view for \(Diagnostics.short(webView.url)) (title \"\((webView.title ?? "").prefix(60))\")")
                 flashNoReader()
             }
         }

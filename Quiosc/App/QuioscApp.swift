@@ -52,6 +52,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     ) -> Bool {
         QuioscHTTP.configureImageCache()
         BackgroundRefresh.registerOvernight()
+        let info = Bundle.main.infoDictionary
+        let version = "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
+        let state = application.applicationState == .background ? "in the background" : "on screen"
+        Diagnostics.shared.log(.app, "launched \(state), version \(version), iOS \(UIDevice.current.systemVersion)")
         UNUserNotificationCenter.current().delegate = self
         return true
     }

@@ -39,12 +39,16 @@ enum BackgroundRefresh {
             try BGTaskScheduler.shared.submit(request)
         } catch {
             Logger.refresh.info("\(request.identifier, privacy: .public) not scheduled: \(String(describing: type(of: error)), privacy: .public)")
+            Diagnostics.shared.log(.background, "\(request.identifier.split(separator: ".").last ?? "") not scheduled: \(error.localizedDescription)")
         }
     }
 
     static func run() async {
+        Diagnostics.shared.log(.background, "hourly refresh started")
         schedule()
         await RefreshCoordinator.current?.refreshAll()
+        Diagnostics.shared.log(.background, "hourly refresh finished")
+        Diagnostics.shared.flush()
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastRefreshKey)
     }
 
@@ -58,6 +62,7 @@ enum BackgroundRefresh {
 
     @MainActor
     private static func runOvernight(_ task: BGProcessingTask) {
+        Diagnostics.shared.log(.background, "overnight run started")
         schedule()
         let work = Task { @MainActor in
             // Without the prefetch hook: the queue runs here, in this task.
@@ -65,10 +70,13 @@ enum BackgroundRefresh {
             UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastOvernightKey)
             await ArchivePrefetcher.current?.run(inBackground: true)
             Logger.refresh.info("overnight run finished, cancelled: \(Task.isCancelled, privacy: .public)")
+            Diagnostics.shared.log(.background, Task.isCancelled ? "overnight run stopped by iOS (time ran out)" : "overnight run finished")
+            Diagnostics.shared.flush()
             task.setTaskCompleted(success: !Task.isCancelled)
         }
         task.expirationHandler = {
             Task { @MainActor in
+                Diagnostics.shared.log(.background, "overnight run: iOS asked to stop")
                 work.cancel()
                 ArchivePrefetcher.current?.stopCurrentPage()
             }
