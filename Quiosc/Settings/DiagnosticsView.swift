@@ -79,6 +79,7 @@ struct DiagnosticsView: View {
         add("Last hourly background refresh", when(d.double(forKey: BackgroundRefresh.lastRefreshKey)))
         add("Last overnight run", when(d.double(forKey: BackgroundRefresh.lastOvernightKey)))
         add("Reader", ReaderSettings.enabled ? "on" : "off")
+        add("Saved copies in Reader", d.object(forKey: ReaderSettings.savedCopiesKey) as? Bool ?? true ? "on" : "off")
         add("Offline saving", PrefetchSettings.enabled
             ? "on, \(PrefetchSettings.count) per paper, cellular \(PrefetchSettings.allowCellular ? "allowed" : "not allowed")"
             : "off")

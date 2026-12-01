@@ -27,6 +27,9 @@ struct ReadableWebView: View {
     var tracker: ReadingTracker? = nil
 
     @AppStorage(ReaderSettings.enabledKey) private var readerOn = false
+    @AppStorage(ReaderSettings.savedCopiesKey) private var savedCopiesInReader = true
+    /// The Reader button pressed on a saved copy: this screen only.
+    @State private var readerHere: Bool?
     @State private var handle = WebViewHandle()
     @State private var readerHandle = WebViewHandle()
     @State private var phase: Phase = .pageLoading
@@ -41,8 +44,17 @@ struct ReadableWebView: View {
         case pageLoading, pageLoaded, extracting, extracted
     }
 
-    private var showsReader: Bool { readerOn && page != nil }
-    private var showsCover: Bool { readerOn && page == nil && phase != .extracted && !waitedTooLong }
+    /// Reader for this screen: the app-wide switch, or a saved copy of the
+    /// story with "Saved copies in Reader" on (owner request 2026-12-01: the
+    /// saved page itself looks dated), unless the button said otherwise here.
+    private var readerShown: Bool {
+        readerHere ?? (readerOn || (savedCopiesInReader && isSavedCopyOnScreen))
+    }
+
+    private var isSavedCopyOnScreen: Bool { handle.showingSavedCopy && isStoryOnScreen }
+
+    private var showsReader: Bool { readerShown && page != nil }
+    private var showsCover: Bool { readerShown && page == nil && phase != .extracted && !waitedTooLong }
 
     var body: some View {
         ZStack {
@@ -61,7 +73,7 @@ struct ReadableWebView: View {
             .ignoresSafeArea(edges: .bottom)
             .accessibilityHidden(showsReader || showsCover)
 
-            if readerOn, let page {
+            if readerShown, let page {
                 NativeReaderView(
                     html: NativeReaderPage.html(for: page, article: article),
                     startParagraph: startParagraph,
@@ -95,14 +107,19 @@ struct ReadableWebView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    readerOn.toggle()
+                    if isSavedCopyOnScreen, savedCopiesInReader || readerHere != nil {
+                        // A saved copy: this screen only, the app-wide switch stays.
+                        readerHere = !readerShown
+                    } else {
+                        readerOn.toggle()
+                    }
                 } label: {
-                    Label("Reader", systemImage: readerOn ? "doc.plaintext.fill" : "doc.plaintext")
+                    Label("Reader", systemImage: readerShown ? "doc.plaintext.fill" : "doc.plaintext")
                 }
-                .accessibilityValue(readerOn ? Text("On") : Text("Off"))
+                .accessibilityValue(readerShown ? Text("On") : Text("Off"))
             }
         }
-        .onChange(of: readerOn) { _, on in
+        .onChange(of: readerShown) { _, on in
             if on {
                 // Turned on after the page loaded (or after a page with nothing to read): try now.
                 if page == nil, phase == .pageLoaded || phase == .extracted { extract() }
@@ -114,7 +131,7 @@ struct ReadableWebView: View {
         }
         .onAppear(perform: updateTracker)
         .onChange(of: page?.id) { _, _ in updateTracker() }
-        .onChange(of: readerOn) { _, _ in updateTracker() }
+        .onChange(of: readerShown) { _, _ in updateTracker() }
         .navigationDestination(item: $linkURL) { link in
             ReadableWebView(url: link)
                 .navigationBarTitleDisplayMode(.inline)
@@ -145,7 +162,7 @@ struct ReadableWebView: View {
 
     private func pageFinished() {
         phase = .pageLoaded
-        if readerOn || (tracker != nil && isStoryOnScreen) { extract() }
+        if readerShown || (tracker != nil && isStoryOnScreen) { extract() }
         if let article, isStoryOnScreen, let webView = handle.webView {
             Task { @MainActor in
                 if let facts = await ReadTime.pageFacts(in: webView) { article.apply(facts) }
@@ -171,10 +188,10 @@ struct ReadableWebView: View {
         guard let tracker else { return }
         guard let story = article?.url, let page, let shown = page.url, isStory(shown, story) else {
             // Still watch the view that is on screen, for the idle check.
-            tracker.show(.page(readerOn && page != nil ? readerHandle : handle))
+            tracker.show(.page(readerShown && page != nil ? readerHandle : handle))
             return
         }
-        tracker.show(readerOn ? .document(readerHandle) : .live(handle, page))
+        tracker.show(readerShown ? .document(readerHandle) : .live(handle, page))
     }
 
     /// The Safari-sheet button on the page itself takes over from here.
@@ -205,8 +222,8 @@ struct ReadableWebView: View {
             phase = .extracted
             if result != nil {
                 // The page keeps running underneath; keep it quiet.
-                if readerOn { webView.pauseAllMediaPlayback(completionHandler: nil) }
-            } else if readerOn {
+                if readerShown { webView.pauseAllMediaPlayback(completionHandler: nil) }
+            } else if readerShown {
                 Diagnostics.shared.log(.reader, "no Reader view for \(Diagnostics.short(webView.url)) (title \"\((webView.title ?? "").prefix(60))\")")
                 flashNoReader()
             }

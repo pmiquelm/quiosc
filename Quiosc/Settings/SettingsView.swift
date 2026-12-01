@@ -11,6 +11,7 @@ struct SettingsView: View {
     @AppStorage(FilterSettings.hideNewYorkerExtrasKey) private var hideNewYorkerExtras = true
     @AppStorage(FilterSettings.unreadOnlyKey) private var unreadOnly = false
     @AppStorage(ReaderSettings.enabledKey) private var readerOn = false
+    @AppStorage(ReaderSettings.savedCopiesKey) private var savedCopiesInReader = true
 
     var body: some View {
         Form {
@@ -49,10 +50,11 @@ struct SettingsView: View {
 
             Section {
                 Toggle("Reader", isOn: $readerOn)
+                Toggle("Saved copies in Reader", isOn: $savedCopiesInReader)
             } header: {
                 Text("Reading")
             } footer: {
-                Text("With Reader on, stories that open as a web page show just the article, typeset like Guardian and Ara stories, after the page loads with your login. A page with no article to show (a login form, a paywall) appears as it is. The Reader button at the top of a story turns the same switch on and off.")
+                Text("With Reader on, stories that open as a web page show just the article, typeset like Guardian and Ara stories, after the page loads with your login. A page with no article to show (a login form, a paywall) appears as it is. The Reader button at the top of a story turns the same switch on and off. “Saved copies in Reader” shows stories saved on the phone as Reader even with Reader off; there, the button switches that one story.")
             }
 
             ReadingOfflineSection()
