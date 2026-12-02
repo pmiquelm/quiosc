@@ -47,6 +47,8 @@ struct ArticleDraft: Sendable, Equatable {
     var araBodyHTML: String?
     var feedURL: URL?
     var isHiddenByDefault: Bool = false
+    /// Words in the article, when the source knows (Guardian API, Ara full text).
+    var wordCount: Int? = nil
 }
 
 protocol ArticleSource: Sendable {

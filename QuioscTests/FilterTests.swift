@@ -80,3 +80,28 @@ final class CatalogChoiceTests: XCTestCase {
         }
     }
 }
+
+final class ArticleSearchTests: XCTestCase {
+    private func matches(_ query: String, title: String = "Britain needs to prepare for the next shock, says Kemi Badenoch",
+                         standfirst: String = "Greater resilience is needed", byline: String? = nil,
+                         section: String? = "The World Ahead", publication: PublicationID? = .economist) -> Bool {
+        ArticleSearch(query).matches(title: title, standfirst: standfirst, byline: byline, section: section, publication: publication)
+    }
+
+    func testEveryWordMustAppearAnywhere() {
+        XCTAssertTrue(matches("badenoch"))
+        XCTAssertTrue(matches("Badenoch economist"))
+        XCTAssertTrue(matches("world ahead resilience"))
+        XCTAssertFalse(matches("badenoch guardian"))
+    }
+
+    func testIgnoresCaseAndAccents() {
+        XCTAssertTrue(matches("barca", title: "El Barça guanya"))
+        XCTAssertTrue(matches("BARÇA", title: "el barca guanya"))
+    }
+
+    func testBlankQueryIsNotASearch() {
+        XCTAssertTrue(ArticleSearch("   ").isEmpty)
+        XCTAssertFalse(ArticleSearch(" x ").isEmpty)
+    }
+}

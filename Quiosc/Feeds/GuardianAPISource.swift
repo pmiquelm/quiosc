@@ -38,7 +38,7 @@ struct GuardianAPISource: ArticleSource {
             URLQueryItem(name: "section", value: section),
             URLQueryItem(name: "order-by", value: "newest"),
             // `body` is the HTML field. `bodyText` (plain text) is never requested.
-            URLQueryItem(name: "show-fields", value: "headline,trailText,thumbnail,byline,body"),
+            URLQueryItem(name: "show-fields", value: "headline,trailText,thumbnail,byline,body,wordcount"),
             URLQueryItem(name: "page-size", value: "50"),
             URLQueryItem(name: "api-key", value: apiKey),
         ]
@@ -62,6 +62,8 @@ struct GuardianAPISource: ArticleSource {
             let title = HTMLText.plainText(fromHTML: f?.headline ?? "")
             guard !title.isEmpty else { return nil }
             let byline = HTMLText.plainText(fromHTML: f?.byline ?? "")
+            let body = f?.body.flatMap(HTMLSanitizer.sanitize)
+            let words = f?.wordcount.flatMap { Int($0) } ?? body.map(WordCount.count(html:))
             return ArticleDraft(
                 canonicalURL: canonicalArticleURL(url),
                 publication: .guardian,
@@ -71,9 +73,10 @@ struct GuardianAPISource: ArticleSource {
                 section: r.sectionName,
                 byline: byline.isEmpty ? nil : byline,
                 thumbnailURL: f?.thumbnail.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" ? $0 : nil },
-                guardianBodyHTML: f?.body.flatMap(HTMLSanitizer.sanitize),
+                guardianBodyHTML: body,
                 araBodyHTML: nil,
-                feedURL: nil
+                feedURL: nil,
+                wordCount: words.flatMap { $0 > 0 ? $0 : nil }
             )
         }
     }
@@ -100,6 +103,8 @@ struct GuardianSearchResponse: Decodable {
         let thumbnail: String?
         let byline: String?
         let body: String?
+        /// The API sends it as a string ("1234").
+        let wordcount: String?
     }
 
     let response: Response

@@ -7,15 +7,41 @@ import WebKit
 import os
 
 /// Settings for the top-stories prefetch. They live in Limits (DESIGN.md
-/// "Offline and prefetch"): on by default, N = 15 down the Today list,
-/// Wi-Fi only unless the owner allows cellular.
+/// "Offline and prefetch"): on by default, the top N = 10 of each paper
+/// (owner request 2026-11-30; was 15 down Today overall), Wi-Fi only unless
+/// the owner allows cellular.
 enum PrefetchSettings {
     static let enabledKey = "prefetch.enabled"
-    static let countKey = "prefetch.count"
+    /// A new key: the old "prefetch.count" meant stories overall.
+    static let countKey = "prefetch.countPerPaper"
     static let cellularKey = "prefetch.allowCellular"
+    /// Owner request 2026-12-01: every saved (read later) story is kept on
+    /// the phone too, whatever its age or place in the list. On by default.
+    static let keepSavedKey = "prefetch.keepSaved"
 
-    static let defaultCount = 15
-    static let countRange = 5...40
+    static var keepSaved: Bool {
+        UserDefaults.standard.object(forKey: keepSavedKey) as? Bool ?? true
+    }
+
+    static let defaultCount = 10
+    static let countRange = 5...20
+
+    /// The top `perPaper` of each paper, in list order within a paper, taken
+    /// in turns (every paper's first, then every paper's second, ...), so a
+    /// run cut short by leaving Wi-Fi still covers each paper's lead stories.
+    static func topPerPaper<T>(_ items: [T], perPaper: Int, paper: (T) -> PublicationID?) -> [T] {
+        var byPaper: [PublicationID: [T]] = [:]
+        for item in items {
+            guard let p = paper(item), byPaper[p, default: []].count < perPaper else { continue }
+            byPaper[p, default: []].append(item)
+        }
+        let lists = PublicationID.papersOrder.compactMap { byPaper[$0] }
+        var out: [T] = []
+        for rank in 0..<perPaper {
+            for list in lists where rank < list.count { out.append(list[rank]) }
+        }
+        return out
+    }
 
     static var enabled: Bool {
         UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
@@ -59,9 +85,10 @@ enum PrefetchSettings {
 
     /// Bumped when old archives must be thrown away. v2: build 4's archives
     /// were taken before the cookie banner was answered. v3: archives saved
-    /// before the ad blocker still carry ads.
+    /// before the ad blocker still carry ads. v4: copies saved before the
+    /// readable-article check may be blank (white page on 2026-12-01).
     static let archiveVersionKey = "prefetch.archiveVersion"
-    static let archiveVersion = 3
+    static let archiveVersion = 4
 }
 
 /// On-disk web archives of logged-in publisher pages. The bytes live in
@@ -120,7 +147,9 @@ enum ArticleArchive {
 /// Never two loads at once.
 @MainActor
 final class ArchivePrefetcher: NSObject, ObservableObject {
-    static weak var current: ArchivePrefetcher?
+    /// Strong: the overnight task may launch the app with no screen, and the
+    /// task needs this object for as long as the app runs.
+    static private(set) var current: ArchivePrefetcher?
 
     /// A page that has not finished by then is skipped for this run.
     static let pageTimeout: Duration = .seconds(30)
@@ -138,6 +167,10 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
     private var timeoutTask: Task<Void, Never>?
     private var mainFrameFailed = false
     private var rerunRequested = false
+    /// Set for the overnight task, which runs with the app off screen.
+    private var inBackground = false
+    /// Why the last page load failed, for Diagnostics.
+    private var lastLoadProblem = ""
 
     init(container: ModelContainer) {
         self.container = container
@@ -170,34 +203,53 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
 
     // MARK: Run
 
-    func run() async {
+    /// `inBackground`: the overnight task, with the app off screen. It keeps
+    /// every other rule (prefetch on, Wi-Fi unless cellular is allowed, sites
+    /// the owner has opened) and stops when the task is cancelled.
+    func run(inBackground: Bool = false) async {
         guard PrefetchSettings.enabled else { return }
         guard !isRunning else {
             rerunRequested = true
             return
         }
-        guard canContinue() else { return }
+        self.inBackground = inBackground
+        guard canContinue() else {
+            Diagnostics.shared.log(.offline, "not started\(inBackground ? " (background)" : ""): \(stopReason())")
+            self.inBackground = false
+            return
+        }
 
         isRunning = true
         defer {
             isRunning = false
+            self.inBackground = false
             webView = nil
         }
 
         repeat {
             rerunRequested = false
-            let queue = candidates(limit: PrefetchSettings.count)
+            let queue = candidates(perPaper: PrefetchSettings.count)
             var saved = 0
             var failed = 0
+            let ready = PrefetchSettings.readySites.sorted().joined(separator: ", ")
+            Diagnostics.shared.log(.offline, "run\(inBackground ? " (background)" : ""): \(queue.count) to save, \(PrefetchSettings.count) per paper, sites opened: \(ready.isEmpty ? "none" : ready)")
             for article in queue {
-                guard canContinue() else { break }
+                guard canContinue() else {
+                    Diagnostics.shared.log(.offline, "stopped: \(stopReason())")
+                    break
+                }
                 if await archive(article) { saved += 1 } else { failed += 1 }
             }
-            let onPhone = onPhoneCount(limit: PrefetchSettings.count)
+            let top = topWebStories(perPaper: PrefetchSettings.count)
+            let onPhone = top.filter { ArticleArchive.existingFile(for: $0) != nil }.count
+            let savedStories = savedWebStories()
+            let savedOnPhone = savedStories.filter { ArticleArchive.existingFile(for: $0) != nil }.count
             lastSummary = PrefetchSettings.readySites.isEmpty
                 ? "Open a story from each paper once to start saving its top stories."
-                : "\(onPhone) of the top \(PrefetchSettings.count) stories are on this phone."
+                : "\(onPhone) of \(top.count) top stories (\(PrefetchSettings.count) per paper) are on this phone."
+                    + (savedStories.isEmpty ? "" : " Saved: \(savedOnPhone) of \(savedStories.count).")
             Logger.reading.info("prefetch: saved \(saved), failed \(failed), on phone \(onPhone)")
+            Diagnostics.shared.log(.offline, "done: saved \(saved), not saved \(failed), \(onPhone) of \(top.count) top stories and \(savedOnPhone) of \(savedStories.count) saved stories on the phone")
         } while rerunRequested && canContinue()
     }
 
@@ -212,19 +264,37 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         lastSummary = nil
     }
 
-    /// The Today list, top down, skipping rows the native reader already
-    /// covers and rows whose archive is already on disk.
-    func candidates(limit: Int) -> [Article] {
-        topWebStories(limit: limit).filter { ArticleArchive.existingFile(for: $0) == nil }
+    /// Saved stories first (the owner asked for those), then each paper's
+    /// top stories, skipping rows whose archive is already on disk.
+    func candidates(perPaper: Int) -> [Article] {
+        var seen = Set<String>()
+        return (savedWebStories() + topWebStories(perPaper: perPaper)).filter {
+            seen.insert($0.canonicalURL).inserted && ArticleArchive.existingFile(for: $0) == nil
+        }
     }
 
-    private func onPhoneCount(limit: Int) -> Int {
-        topWebStories(limit: limit).filter { ArticleArchive.existingFile(for: $0) != nil }.count
+    /// Every saved story that opens as a web page on a site the owner has
+    /// opened, newest first. No age or filter limit: saving it is the choice.
+    private func savedWebStories() -> [Article] {
+        guard PrefetchSettings.keepSaved else { return [] }
+        let ready = PrefetchSettings.readySites
+        let rows = (try? context.fetch(FetchDescriptor<Article>(
+            predicate: #Predicate { $0.isSaved == true },
+            sortBy: Article.newestFirst
+        ))) ?? []
+        return rows.filter { article in
+            guard article.nativeBodyHTML == nil,
+                  let url = article.url, url.scheme == "https",
+                  let site = PrefetchSettings.siteKey(url) else { return false }
+            return ready.contains(site)
+        }
     }
 
-    /// Counted down Today among sites the owner has opened, so N is not spent
-    /// on papers that would only save a cookie banner.
-    private func topWebStories(limit: Int) -> [Article] {
+    /// Each paper's list as its Papers page shows it (newest first, its
+    /// turned-on sections, muted words), counting only stories that open as a
+    /// web page on a site the owner has opened, so N is not spent on stories
+    /// the native reader already has or on a cookie banner.
+    private func topWebStories(perPaper: Int) -> [Article] {
         let ready = PrefetchSettings.readySites
         let disabled = Set(((try? context.fetch(FetchDescriptor<FeedSource>())) ?? []).filter { !$0.enabled }.map(\.url))
         let filter = FilterSettings.current(disabledSources: disabled)
@@ -232,24 +302,35 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         var descriptor = FetchDescriptor<Article>(
             sortBy: Article.newestFirst
         )
-        descriptor.fetchLimit = 400
+        descriptor.fetchLimit = 2000
         let rows = (try? context.fetch(descriptor)) ?? []
-        return Array(
-            rows.lazy
-                .filter { article in
-                    guard filter.allows(article, in: .today, now: now),
-                          article.nativeBodyHTML == nil,
-                          let url = article.url, url.scheme == "https",
-                          let site = PrefetchSettings.siteKey(url) else { return false }
-                    return ready.contains(site)
-                }
-                .prefix(limit)
-        )
+        let eligible = rows.filter { article in
+            guard filter.allows(article, in: .paper, now: now),
+                  // Podcasts, cartoons and the like, unless shown in Settings.
+                  !(filter.hideNewYorkerExtras && article.isHiddenByDefault),
+                  article.nativeBodyHTML == nil,
+                  let url = article.url, url.scheme == "https",
+                  let site = PrefetchSettings.siteKey(url) else { return false }
+            return ready.contains(site)
+        }
+        return PrefetchSettings.topPerPaper(eligible, perPaper: perPaper) { $0.publication }
+    }
+
+    /// The first rule `canContinue` fails, in words.
+    private func stopReason() -> String {
+        if !PrefetchSettings.enabled { return "offline saving is off" }
+        if Task.isCancelled { return "background time ran out" }
+        if !inBackground, UIApplication.shared.applicationState != .active { return "app not in front" }
+        let path = pathMonitor.currentPath
+        if path.status != .satisfied { return "no network" }
+        if path.isExpensive || path.usesInterfaceType(.cellular) { return "on cellular (not allowed)" }
+        return "unknown"
     }
 
     private func canContinue() -> Bool {
         guard PrefetchSettings.enabled else { return false }
-        guard UIApplication.shared.applicationState == .active else { return false }
+        guard !Task.isCancelled else { return false }
+        guard inBackground || UIApplication.shared.applicationState == .active else { return false }
         let path = pathMonitor.currentPath
         guard path.status == .satisfied else { return false }
         if path.isExpensive || path.usesInterfaceType(.cellular) {
@@ -262,19 +343,40 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
 
     private func archive(_ article: Article) async -> Bool {
         guard let url = article.url else { return false }
+        let started = ContinuousClock.now
+        let name = Diagnostics.short(url)
         let view = await loader()
-        guard await load(url, in: view) else { return false }
+        lastLoadProblem = ""
+        guard await load(url, in: view) else {
+            Diagnostics.shared.log(.offline, "not saved \(name): \(lastLoadProblem.isEmpty ? "did not load" : lastLoadProblem) (\(Diagnostics.seconds(since: started)))")
+            return false
+        }
         try? await Task.sleep(for: Self.settleDelay)
+        // Only a page with an article on it: not a blank page, a bot check
+        // ("Just a moment…"), a login wall or a paywall teaser. The same test
+        // as Reader; nothing from it is kept.
+        guard await ReaderExtractor.extract(from: view) != nil else {
+            Logger.reading.info("prefetch: no article on the page, not saved")
+            let title = (view.title ?? "").prefix(60)
+            Diagnostics.shared.log(.offline, "not saved \(name): no article on the page (title \"\(title)\")")
+            return false
+        }
+        // The read time on the row, if the page states it (metadata only).
+        if let facts = await ReadTime.pageFacts(in: view) { article.apply(facts) }
 
         let data: Data? = await withCheckedContinuation { continuation in
             view.createWebArchiveData { result in
                 continuation.resume(returning: try? result.get())
             }
         }
-        guard let data, !data.isEmpty else { return false }
+        guard let data, !data.isEmpty else {
+            Diagnostics.shared.log(.offline, "not saved \(name): WebKit made no archive")
+            return false
+        }
         do {
             try ArticleArchive.write(data, for: article)
             try context.save()
+            Diagnostics.shared.log(.offline, "saved \(name), \(data.count / 1024) KB (\(Diagnostics.seconds(since: started)))")
             return true
         } catch {
             Logger.reading.error("prefetch write failed: \(String(describing: type(of: error)), privacy: .public)")
@@ -303,9 +405,23 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
             timeoutTask = Task { [weak self] in
                 try? await Task.sleep(for: Self.pageTimeout)
                 guard !Task.isCancelled else { return }
+                self?.lastLoadProblem = "timed out after \(Self.pageTimeout)"
                 self?.finish(false)
             }
         }
+    }
+
+    /// A story was just saved: keep it on the phone too (if the setting is on).
+    /// Runs the queue, which puts saved stories first.
+    static func saveSoon() {
+        guard PrefetchSettings.keepSaved, let current else { return }
+        Task { await current.run() }
+    }
+
+    /// The overnight task ran out of time: give up on the page being loaded.
+    func stopCurrentPage() {
+        lastLoadProblem = "background time ran out"
+        finish(false)
     }
 
     private func finish(_ ok: Bool) {
@@ -328,6 +444,7 @@ extension ArchivePrefetcher: WKNavigationDelegate, WKUIDelegate {
            let http = navigationResponse.response as? HTTPURLResponse,
            http.statusCode >= 400 {
             mainFrameFailed = true
+            lastLoadProblem = "HTTP \(http.statusCode)"
         }
         decisionHandler(.allow)
     }
@@ -346,6 +463,7 @@ extension ArchivePrefetcher: WKNavigationDelegate, WKUIDelegate {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         self.webView = nil
+        lastLoadProblem = "web page process ended"
         finish(false)
     }
 
@@ -363,6 +481,7 @@ extension ArchivePrefetcher: WKNavigationDelegate, WKUIDelegate {
         let ns = error as NSError
         // -999 is a cancelled load (a redirect replacing it), not a failure.
         if ns.domain == NSURLErrorDomain, ns.code == NSURLErrorCancelled { return }
+        lastLoadProblem = "error \(ns.domain) \(ns.code)"
         finish(false)
     }
 }

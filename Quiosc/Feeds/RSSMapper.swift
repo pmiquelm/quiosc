@@ -63,12 +63,20 @@ enum RSSMapper {
             guardianBodyHTML: nil,
             araBodyHTML: araBody,
             feedURL: feedURL,
-            isHiddenByDefault: publication == .newYorker && NewYorkerFilter.isHidden(title: title, categories: item.categories)
+            isHiddenByDefault: publication == .newYorker && NewYorkerFilter.isHidden(title: title, categories: item.categories),
+            wordCount: araBody.flatMap(Self.fullTextWords)
         )
     }
 
     /// `link`, not the guid (the New Yorker's guid is opaque, the Economist's
     /// is a UUID). The guid is used only when it is a permalink URL.
+    /// Ara's text counts only when it is the whole article (see `Article.nativeBodyHTML`).
+    static func fullTextWords(_ html: String) -> Int? {
+        let text = HTMLText.plainText(fromHTML: html)
+        guard text.count >= Article.araFullTextMinimum else { return nil }
+        return WordCount.count(text)
+    }
+
     static func articleURL(for item: RawFeedItem) -> URL? {
         for candidate in [item.link, item.guidIsPermaLink ? item.guid : ""] {
             guard var parts = URLComponents(string: candidate.trimmingCharacters(in: .whitespacesAndNewlines)),

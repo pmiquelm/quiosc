@@ -38,6 +38,7 @@ struct ArticleDetailView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         article.isSaved.toggle()
+                        if article.isSaved { ArchivePrefetcher.saveSoon() }
                     } label: {
                         Label(article.isSaved ? "Unsave" : "Save", systemImage: article.isSaved ? "bookmark.fill" : "bookmark")
                     }
@@ -77,6 +78,7 @@ struct ArticleDetailView: View {
                 linkURL = url
             }
             .ignoresSafeArea(edges: .bottom)
+            .readerBackdrop()
         } else if let url = article.url {
             ReadableWebView(
                 url: url,

@@ -30,7 +30,9 @@ struct NativeReaderView: UIViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         view.isOpaque = false
-        view.backgroundColor = .systemBackground
+        // The page's own background (--bg below), so a bounce shows no seam.
+        view.backgroundColor = NativeReaderPage.background
+        view.scrollView.backgroundColor = NativeReaderPage.background
         context.coordinator.observe(view)
         handle?.webView = view
         view.loadHTMLString(html, baseURL: nil)
@@ -134,6 +136,15 @@ struct NativeReaderView: UIViewRepresentable {
 
 /// Wraps a sanitized body in a typeset page. Only our own CSS; nothing from the source.
 enum NativeReaderPage {
+    /// `--bg` of the page, light and dark. Also painted under the top bar
+    /// and the status bar (`readerBackdrop()`), which the reader does not
+    /// extend under: owner report 2026-12-01, a white band there in dark mode.
+    static let background = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0x11 / 255, green: 0x11 / 255, blue: 0x11 / 255, alpha: 1)
+            : UIColor(red: 0xfb / 255, green: 0xfa / 255, blue: 0xf7 / 255, alpha: 1)
+    }
+
     static func html(for article: Article, bodyHTML: String) -> String {
         let publication = article.publication
         let footer: String
@@ -240,5 +251,13 @@ enum NativeReaderPage {
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
             .replacingOccurrences(of: "\"", with: "&quot;")
+    }
+}
+
+extension View {
+    /// The reader's background, filling the space behind the top bar and the
+    /// status bar, so what is underneath (a white publisher page) never shows.
+    func readerBackdrop() -> some View {
+        background { Color(uiColor: NativeReaderPage.background).ignoresSafeArea() }
     }
 }

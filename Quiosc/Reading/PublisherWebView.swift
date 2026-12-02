@@ -1,6 +1,7 @@
 import SafariServices
 import SwiftUI
 import WebKit
+import os
 
 /// The publisher's own page, inside Quiosc. `WKWebsiteDataStore.default()`
 /// is this app's own cookie jar (not Safari's): the owner logs in once per
@@ -153,9 +154,14 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         let archiveData = archiveFile.flatMap { try? Data(contentsOf: $0) }
         context.coordinator.isArchive = archiveData != nil
         let url = url
+        let coordinator = context.coordinator
+        coordinator.archiveFile = archiveFile
         let load: () -> Void = { [weak view] in
             guard let view else { return }
             if let archiveData {
+                coordinator.handle = handle
+                handle?.showingSavedCopy = true
+                coordinator.watchArchive(in: view)
                 view.load(archiveData, mimeType: ArticleArchive.mimeType, characterEncodingName: "utf-8", baseURL: url)
             } else {
                 view.load(URLRequest(url: url))
@@ -208,6 +214,17 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         var onFailure: (URL?) -> Void
         var onLeaveLivePage: ((WKWebView) -> Void)?
         var isArchive = false
+        var archiveFile: URL?
+        weak var handle: WebViewHandle?
+        /// The saved copy's own load is under way. Its page scripts stay off:
+        /// the copy is the page as it was already drawn, and the site's
+        /// scripts running again over it (offline, or on stale data) could
+        /// blank it, which is the white page seen on 2026-12-01.
+        private var archiveLoading = false
+        /// A saved copy that shows less text than this is not the story
+        /// (a blank page, a "Just a moment…" check): drop it and load live.
+        static let archiveMinimumText = 200
+        static let archiveTimeout: Duration = .seconds(6)
         /// The page on screen came back as an HTTP error. Reset when the next page starts.
         private(set) var mainFrameFailed = false
         /// The live page finished loading at least once without an HTTP error.
@@ -245,6 +262,38 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
             self.onProgress = onProgress
             self.onFailure = onFailure
             self.onLeaveLivePage = onLeaveLivePage
+        }
+
+        func watchArchive(in view: WKWebView) {
+            archiveLoading = true
+            Task { @MainActor [weak self, weak view] in
+                try? await Task.sleep(for: Self.archiveTimeout)
+                guard let self, let view, self.isArchive, self.archiveLoading else { return }
+                self.abandonArchive(view, reason: "timed out")
+            }
+        }
+
+        /// The saved copy is no good: delete it (the prefetcher saves a new
+        /// one later) and show the live page instead.
+        private func abandonArchive(_ view: WKWebView, reason: String) {
+            isArchive = false
+            handle?.showingSavedCopy = false
+            archiveLoading = false
+            if let archiveFile { try? FileManager.default.removeItem(at: archiveFile) }
+            Logger.reading.info("saved copy dropped: \(reason, privacy: .public)")
+            Diagnostics.shared.log(.page, "saved copy of \(Diagnostics.short(storyURL)) dropped, \(reason); loading live")
+            if let storyURL { view.load(URLRequest(url: storyURL)) }
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            preferences: WKWebpagePreferences,
+            decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
+        ) {
+            // Quiosc's own scripts (bar hiding, resume, word count) still run.
+            preferences.allowsContentJavaScript = !(isArchive && archiveLoading)
+            decisionHandler(.allow, preferences)
         }
 
         func observe(_ view: WKWebView) {
@@ -371,10 +420,12 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            if isArchive, archiveLoading { return abandonArchive(webView, reason: "did not load") }
             report(error)
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            if isArchive, archiveLoading { return abandonArchive(webView, reason: "did not load") }
             report(error)
         }
 
@@ -387,6 +438,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
                let http = navigationResponse.response as? HTTPURLResponse,
                http.statusCode >= 400 {
                 mainFrameFailed = true
+                Diagnostics.shared.log(.page, "HTTP \(http.statusCode) from \(Diagnostics.short(http.url))")
                 // The error page still shows, so Reader is told now, not on didFinish.
                 onFailure(Self.sheetURL(http.url))
                 onPageFailed?()
@@ -398,12 +450,61 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
             // An HTTP error page: already reported as a failure. No scroll
             // restore and no Reader extraction of the error page.
             guard !mainFrameFailed else { return }
+            guard isArchive, archiveLoading else { return pageLoaded(webView) }
+            archiveLoading = false
+            let script = "(document.body && document.body.innerText || '').trim().length"
+            webView.evaluateJavaScript(script) { [weak self, weak webView] result, _ in
+                guard let self, let webView else { return }
+                let characters = (result as? NSNumber)?.intValue ?? 0
+                Diagnostics.shared.log(.page, "opened saved copy of \(Diagnostics.short(self.storyURL)): \(characters) characters of text")
+                if characters < Self.archiveMinimumText {
+                    self.abandonArchive(webView, reason: "blank (\(characters) characters)")
+                } else {
+                    self.restoreStyles(in: webView) { self.pageLoaded(webView) }
+                }
+            }
+        }
+
+        /// With the page's scripts off, a saved copy loses what those scripts
+        /// would have switched on, and looks unstyled. Put back the two common
+        /// tricks: stylesheets loaded as `media="print"` (or `rel="preload"`)
+        /// and switched on by `onload`, and images whose real address waits
+        /// in `data-src`/`data-srcset`. Only attributes the page itself names
+        /// are set; nothing is removed.
+        static let restoreStylesScript = """
+        (function () {
+          var css = 0, img = 0;
+          document.querySelectorAll('link[onload]').forEach(function (l) {
+            var on = l.getAttribute('onload') || '';
+            if (l.rel === 'preload' && l.getAttribute('as') === 'style') { l.rel = 'stylesheet'; css++; }
+            if (/media/.test(on) && l.media && l.media !== 'all') { l.media = 'all'; css++; }
+          });
+          document.querySelectorAll('img[data-src], img[data-srcset], source[data-srcset]').forEach(function (e) {
+            var s = e.getAttribute('data-src'), ss = e.getAttribute('data-srcset');
+            if (s && e.tagName === 'IMG' && (!e.getAttribute('src') || /^data:/.test(e.getAttribute('src')))) { e.setAttribute('src', s); img++; }
+            if (ss && !e.getAttribute('srcset')) { e.setAttribute('srcset', ss); img++; }
+          });
+          return { css: css, img: img, sheets: document.styleSheets.length };
+        })()
+        """
+
+        private func restoreStyles(in webView: WKWebView, then: @escaping () -> Void) {
+            webView.evaluateJavaScript(Self.restoreStylesScript) { [weak self] result, _ in
+                let r = result as? [String: Any]
+                let n = { (k: String) in (r?[k] as? NSNumber)?.intValue ?? 0 }
+                Diagnostics.shared.log(.page, "saved copy of \(Diagnostics.short(self?.storyURL)): \(n("sheets")) stylesheets, \(n("css")) switched on, \(n("img")) images restored")
+                then()
+            }
+        }
+
+        private func pageLoaded(_ webView: WKWebView) {
             loadedOK = true
             restore(in: webView)
             onPageFinished?()
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            Diagnostics.shared.log(.page, "web page process ended on \(Diagnostics.short(webView.url)); reloading")
             webView.reload()
         }
 
@@ -424,6 +525,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
             let ns = error as NSError
             // -999 is a cancelled load (a redirect or a new tap), not a refusal.
             if ns.domain == NSURLErrorDomain, ns.code == NSURLErrorCancelled { return }
+            Diagnostics.shared.log(.page, "did not load \(Diagnostics.short(ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL)): error \(ns.domain) \(ns.code)")
             onFailure(Self.sheetURL(ns.userInfo[NSURLErrorFailingURLErrorKey] as? URL))
             onPageFailed?()
         }

@@ -7,6 +7,9 @@ import os
 /// publisher's page as it is. The toolbar button and Settings flip the same value.
 enum ReaderSettings {
     static let enabledKey = "reader.enabled"
+    /// Owner request 2026-12-01: a saved copy opens as Reader even with the
+    /// switch off, because the saved page itself looks dated. On by default.
+    static let savedCopiesKey = "reader.savedCopies"
 
     static var enabled: Bool {
         UserDefaults.standard.bool(forKey: enabledKey)
@@ -117,4 +120,6 @@ enum ReaderExtractor {
 /// Lets the story screen reach the web view it is showing, for Reader.
 final class WebViewHandle {
     weak var webView: WKWebView?
+    /// The view is showing Quiosc's saved copy of the story, not the live page.
+    var showingSavedCopy = false
 }

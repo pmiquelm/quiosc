@@ -65,6 +65,9 @@ enum FeedCatalog {
         economist("by-invitation", "By Invitation"),
         economist("special-report", "Special reports"),
         economist("obituary", "Obituary"),
+        // The yearly forecast issue (guest essays such as party leaders' land
+        // here, in no other section). Re-fetched 2026-11-30: RSS 2.0, 300 items.
+        economist("the-world-ahead", "The World Ahead", on: true, verified: true),
         // The New Yorker (hide list in NewYorkerFilter applies to every feed)
         newYorker("everything", "Everything", on: true, verified: true),
         newYorker("news", "News"),

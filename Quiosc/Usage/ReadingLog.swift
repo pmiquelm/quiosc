@@ -60,7 +60,12 @@ final class ReadingLog: ObservableObject {
         }
     }
 
-    @Published private(set) var entries: [Entry] = []
+    @Published private(set) var entries: [Entry] = [] {
+        didSet { updateSpeed() }
+    }
+    /// The owner's reading speed over the whole log, for read-time estimates.
+    /// Nil until there is enough reading (`ReadTime.minimumSecondsForSpeed`).
+    @Published private(set) var wordsPerMinute: Double?
     private let fileURL: URL?
     private var index: [String: Int] = [:]
     private var saveTask: Task<Void, Never>?
@@ -76,6 +81,13 @@ final class ReadingLog: ObservableObject {
             }
         }
         reindex()
+        updateSpeed()
+    }
+
+    /// Rounded to 10 wpm, so the rows do not redraw on every tick.
+    private func updateSpeed() {
+        let wpm = ReadTime.personalWordsPerMinute(entries).map { ($0 / 10).rounded() * 10 }
+        if wpm != wordsPerMinute { wordsPerMinute = wpm }
     }
 
     nonisolated static var defaultFileURL: URL? {

@@ -23,8 +23,15 @@ struct TodayView: View {
     @AppStorage(FilterSettings.todayMaxDaysKey) private var maxDays = FilterSettings.defaultMaxDays
     @AppStorage(FilterSettings.hideNewYorkerExtrasKey) private var hideNewYorkerExtras = true
 
+    @State private var searchText = ""
+
     /// Settings › Papers and Today. Read stays visible unless Unread is on.
+    /// While searching: every stored story that matches, ignoring Today's filters.
     private var visible: [Article] {
+        let search = ArticleSearch(searchText)
+        if !search.isEmpty {
+            return articles.filter(search.matches)
+        }
         let filter = StoryFilter(
             excludedFromToday: FilterSettings.decodePapers(excludedRaw),
             disabledSources: Set(feeds.filter { !$0.enabled }.map(\.url)),
@@ -55,7 +62,9 @@ struct TodayView: View {
         }
         .listStyle(.plain)
         .overlay {
-            if visible.isEmpty, !articles.isEmpty {
+            if visible.isEmpty, !articles.isEmpty, !searchText.isEmpty {
+                ContentUnavailableView.search(text: searchText)
+            } else if visible.isEmpty, !articles.isEmpty {
                 ContentUnavailableView(
                     unreadOnly ? "All read" : "Nothing matches your filters",
                     systemImage: "line.3.horizontal.decrease.circle",
@@ -73,6 +82,8 @@ struct TodayView: View {
             }
         }
         .refreshable { await coordinator.refreshAll() }
+        .searchable(text: $searchText, prompt: "Headline, writer, section")
+        .autocorrectionDisabled()
         .navigationTitle("Today")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

@@ -137,3 +137,37 @@ struct StoryFilter {
         }
     }
 }
+
+/// Today's search box. Every word typed must appear somewhere in the
+/// headline, standfirst, byline, section or paper name, ignoring case and
+/// accents ("badenoch economist", "barca"). Searches every stored story,
+/// read or not, whatever Today's filters say: the point is to find it.
+struct ArticleSearch {
+    let terms: [String]
+
+    init(_ query: String) {
+        terms = Self.fold(query)
+            .split(whereSeparator: { $0.isWhitespace })
+            .map(String.init)
+    }
+
+    var isEmpty: Bool { terms.isEmpty }
+
+    func matches(title: String, standfirst: String, byline: String?, section: String?, publication: PublicationID?) -> Bool {
+        guard !terms.isEmpty else { return true }
+        let haystack = Self.fold([
+            title, standfirst, byline ?? "", section ?? "",
+            publication?.displayName ?? "", publication?.shortName ?? "",
+        ].joined(separator: " "))
+        return terms.allSatisfy { haystack.contains($0) }
+    }
+
+    func matches(_ article: Article) -> Bool {
+        matches(title: article.title, standfirst: article.standfirst, byline: article.byline,
+                section: article.section, publication: article.publication)
+    }
+
+    private static func fold(_ s: String) -> String {
+        s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+}
