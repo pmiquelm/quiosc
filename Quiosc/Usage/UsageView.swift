@@ -264,6 +264,7 @@ extension PublicationID {
         case .nyt: .gray
         case .guardian: .blue
         case .ara: .orange
+        case .constructionPhysics: .teal
         }
     }
 }

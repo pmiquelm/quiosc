@@ -200,6 +200,8 @@ struct PaperSettingsView: View {
             "“Últimes” is every new story, from every section."
         case .economist:
             "Each section is a part of the weekly paper."
+        case .constructionPhysics:
+            "Every post: the essays and the weekly Reading List."
         }
     }
 }
