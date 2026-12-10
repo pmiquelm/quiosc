@@ -65,6 +65,12 @@ final class RSSParser: NSObject, XMLParserDelegate {
             if let url = attributes["url"], current?.thumbnail == nil {
                 current?.thumbnail = url
             }
+        case "enclosure":
+            // Substack's only image. A fallback, after any media:content.
+            if let url = attributes["url"], attributes["type"]?.hasPrefix("image") == true,
+               current?.thumbnail == nil {
+                current?.thumbnail = url
+            }
         case "guid":
             current?.guidIsPermaLink = (attributes["isPermaLink"] ?? "true").lowercased() != "false"
         default:

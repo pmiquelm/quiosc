@@ -154,6 +154,10 @@ enum FeedCatalog {
         ara("estils", "Estils", chip: "Estils"),
         ara("criatures", "Criatures", chip: "Criatures"),
         ara("esports", "Esports", chip: "Esports"),
+        // Construction Physics (Substack). Fetched 2026-12-10: RSS 2.0, 20
+        // items, each a post; the image is an `enclosure`.
+        .init(url: "https://www.construction-physics.com/feed", publication: .constructionPhysics,
+              sectionName: "All posts", chip: nil, enabledByDefault: true, verified: true),
     ]
 
     static func definition(for url: String) -> FeedDefinition? {

@@ -46,6 +46,17 @@ final class RSSParsingTests: XCTestCase {
         }
     }
 
+    func testConstructionPhysicsRSS() throws {
+        let d = try XCTUnwrap(Fixture.rss("constructionphysics_rss", publication: .constructionPhysics).first)
+        XCTAssertEqual(d.title, "A Synthetic Essay")
+        XCTAssertEqual(d.standfirst, "One synthetic sentence about buildings.")
+        XCTAssertEqual(d.byline, "Test Writer")
+        XCTAssertNil(d.section)
+        XCTAssertEqual(d.canonicalURL.absoluteString, "https://www.construction-physics.com/p/a-synthetic-essay")
+        XCTAssertEqual(d.thumbnailURL?.absoluteString, "https://substackcdn.com/image/synthetic.png", "image enclosure")
+        XCTAssertNil(d.araBodyHTML, "content:encoded is never stored")
+    }
+
     func testEconomistRSS() throws {
         let d = try XCTUnwrap(Fixture.rss("economist_rss", publication: .economist, chip: "Leaders").first)
         XCTAssertEqual(d.title, "A synthetic leader")

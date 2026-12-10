@@ -127,6 +127,7 @@ struct SourceBadge: View {
         case .nyt: .adaptive(light: (0.10, 0.10, 0.10), dark: (0.94, 0.94, 0.94))
         case .guardian: .adaptive(light: (0.02, 0.16, 0.39), dark: (0.48, 0.68, 1.00))
         case .ara: .adaptive(light: (0.80, 0.10, 0.20), dark: (1.00, 0.45, 0.50))
+        case .constructionPhysics: .adaptive(light: (0.00, 0.45, 0.45), dark: (0.35, 0.85, 0.85))
         case nil: .secondary
         }
     }
