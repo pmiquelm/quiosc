@@ -60,12 +60,16 @@ final class ReadingLog: ObservableObject {
         }
     }
 
-    @Published private(set) var entries: [Entry] = [] {
-        didSet { updateSpeed() }
-    }
+    /// Not `@Published`: the tracker writes here every couple of seconds while
+    /// a story is open, and each change used to redraw every story row in
+    /// every list (and the Usage charts) hidden behind the story. Observers
+    /// hear about changes in `publishChanges()`: when the story is left or
+    /// the app leaves the screen (`saveNow`), which is when they can be seen.
+    private(set) var entries: [Entry] = []
     /// The owner's reading speed over the whole log, for read-time estimates.
     /// Nil until there is enough reading (`ReadTime.minimumSecondsForSpeed`).
-    @Published private(set) var wordsPerMinute: Double?
+    private(set) var wordsPerMinute: Double?
+    private var unpublished = false
     private let fileURL: URL?
     private var index: [String: Int] = [:]
     private var saveTask: Task<Void, Never>?
@@ -84,10 +88,23 @@ final class ReadingLog: ObservableObject {
         updateSpeed()
     }
 
-    /// Rounded to 10 wpm, so the rows do not redraw on every tick.
+    /// Rounded to 10 wpm, so a small change does not move every estimate.
     private func updateSpeed() {
         let wpm = ReadTime.personalWordsPerMinute(entries).map { ($0 / 10).rounded() * 10 }
         if wpm != wordsPerMinute { wordsPerMinute = wpm }
+    }
+
+    /// Tells the rows and the Usage tab about what changed since last time.
+    func publishChanges() {
+        guard unpublished else { return }
+        unpublished = false
+        objectWillChange.send()
+        updateSpeed()
+    }
+
+    private func changed() {
+        unpublished = true
+        scheduleSave()
     }
 
     nonisolated static var defaultFileURL: URL? {
@@ -111,7 +128,7 @@ final class ReadingLog: ObservableObject {
             ))
             index[url] = entries.count - 1
         }
-        scheduleSave()
+        changed()
     }
 
     /// Adds time spent and moves the words-read mark forward (never back).
@@ -147,26 +164,36 @@ final class ReadingLog: ObservableObject {
             e.days.append(Day(date: day, wordsRead: gained, seconds: seconds))
         }
         entries[i] = e
-        scheduleSave()
+        changed()
     }
 
     func clear() {
         entries = []
         reindex()
+        unpublished = true
+        publishChanges()
         saveNow()
     }
 
     /// The tracker calls `record` every couple of seconds; the file is written
-    /// at most every few seconds, and at once when the app leaves the screen.
+    /// at most every few seconds (without redrawing anything), and at once
+    /// when the story is left or the app leaves the screen.
     private func scheduleSave() {
         guard fileURL != nil, saveTask == nil else { return }
         saveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(5))
-            self?.saveNow()
+            self?.write()
         }
     }
 
+    /// The story was left or the app is leaving the screen: write the file
+    /// and let the rows show the new progress.
     func saveNow() {
+        publishChanges()
+        write()
+    }
+
+    private func write() {
         saveTask?.cancel()
         saveTask = nil
         guard let fileURL else { return }

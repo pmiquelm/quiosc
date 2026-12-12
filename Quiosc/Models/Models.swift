@@ -108,10 +108,39 @@ extension Article {
 
     /// The stored body the native reader may show: Guardian API, or Ara RSS
     /// when it is the whole article.
+    ///
+    /// Asked for on every redraw of a story and for every row the offline
+    /// queue looks at, so the answer for each body is remembered: working it
+    /// out strips the whole article's HTML.
     var nativeBodyHTML: String? {
-        if let g = guardianBodyHTML, HTMLSanitizer.hasReadableText(g) { return g }
-        if let a = araBodyHTML, HTMLText.plainText(fromHTML: a).count >= Self.araFullTextMinimum { return a }
+        if let g = guardianBodyHTML, BodyCheck.passes(g, key: "g" + canonicalURL, { HTMLSanitizer.hasReadableText($0) }) { return g }
+        if let a = araBodyHTML,
+           // Plain text is never longer than its HTML, so a short body needs no stripping.
+           a.utf8.count >= Self.araFullTextMinimum,
+           BodyCheck.passes(a, key: "a" + canonicalURL, { HTMLText.plainText(fromHTML: $0).count >= Self.araFullTextMinimum }) {
+            return a
+        }
         return nil
+    }
+}
+
+/// Remembers `nativeBodyHTML`'s answer per body. Keyed by story and kind,
+/// checked against the body's length, so a body that changes is looked at again.
+private enum BodyCheck {
+    private static let lock = NSLock()
+    private static var answers: [String: (length: Int, passes: Bool)] = [:]
+
+    static func passes(_ html: String, key: String, _ test: (String) -> Bool) -> Bool {
+        let length = html.utf8.count
+        lock.lock()
+        let known = answers[key]
+        lock.unlock()
+        if let known, known.length == length { return known.passes }
+        let result = test(html)
+        lock.lock()
+        answers[key] = (length, result)
+        lock.unlock()
+        return result
     }
 }
 

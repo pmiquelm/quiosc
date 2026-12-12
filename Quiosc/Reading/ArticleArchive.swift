@@ -130,6 +130,19 @@ enum ArticleArchive {
         article.archivePath = relative
     }
 
+    /// The same, with the file written off the main thread: a saved page is
+    /// often several megabytes.
+    @MainActor
+    static func writeInBackground(_ data: Data, for article: Article) async throws {
+        let relative = relativePath(for: article.canonicalURL)
+        let url = fileURL(relativePath: relative)
+        try await Task.detached(priority: .utility) {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url, options: .atomic)
+        }.value
+        article.archivePath = relative
+    }
+
     static func remove(relativePath: String) {
         try? FileManager.default.removeItem(at: fileURL(relativePath: relativePath))
     }
@@ -155,6 +168,9 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
     static let pageTimeout: Duration = .seconds(30)
     /// Let late layout and lazy images settle before archiving.
     static let settleDelay: Duration = .seconds(2)
+    /// After a refresh, wait this long before starting, so the first seconds
+    /// back in the app are not spent loading hidden pages.
+    static let startDelay: Duration = .seconds(20)
 
     @Published private(set) var isRunning = false
     @Published private(set) var lastSummary: String?
@@ -374,7 +390,7 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
             return false
         }
         do {
-            try ArticleArchive.write(data, for: article)
+            try await ArticleArchive.writeInBackground(data, for: article)
             try context.save()
             Diagnostics.shared.log(.offline, "saved \(name), \(data.count / 1024) KB (\(Diagnostics.seconds(since: started)))")
             return true
