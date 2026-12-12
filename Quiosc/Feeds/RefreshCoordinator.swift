@@ -124,9 +124,9 @@ final class RefreshCoordinator: ObservableObject {
         let feed = feedSource(url: result.sourceID)
 
         if let message = result.errorDescription {
-            feed?.lastError = message
+            if let feed, feed.lastError != message { feed.lastError = message }
             Logger.refresh.error("source \(result.sourceID, privacy: .public) failed: \(message, privacy: .public)")
-            try? context.save()
+            saveIfChanged()
             return
         }
 
@@ -150,14 +150,19 @@ final class RefreshCoordinator: ObservableObject {
                 }
             }
             feed?.lastSuccessAt = now
-            feed?.lastError = nil
-            try context.save()
+            if feed?.lastError != nil { feed?.lastError = nil }
+            if context.hasChanges { try context.save() }
         } catch {
             context.rollback()
             feed?.lastError = "Could not save: \(Self.describe(error))"
             try? context.save()
             Logger.refresh.error("persist \(result.sourceID, privacy: .public) failed")
         }
+    }
+
+    /// A save redraws every list, so skip it when nothing changed.
+    private func saveIfChanged() {
+        if context.hasChanges { try? context.save() }
     }
 
     private func feedSource(url: String) -> FeedSource? {
@@ -183,9 +188,10 @@ final class RefreshCoordinator: ObservableObject {
             for article in doomed {
                 if let path = article.archivePath { ArticleArchive.remove(relativePath: path) }
             }
-            try context.delete(model: Article.self, where: #Predicate<Article> {
-                !$0.isSaved && $0.publishedAt < cutoff
-            })
+            let old = #Predicate<Article> { !$0.isSaved && $0.publishedAt < cutoff }
+            // Most runs have nothing to prune; a save would still redraw every list.
+            guard try context.fetchCount(FetchDescriptor<Article>(predicate: old)) > 0 else { return }
+            try context.delete(model: Article.self, where: old)
             try context.save()
         } catch {
             Logger.refresh.error("prune failed: \(String(describing: type(of: error)), privacy: .public)")

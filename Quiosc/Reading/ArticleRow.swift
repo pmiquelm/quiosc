@@ -74,13 +74,7 @@ struct ArticleRow: View {
             }
 
             if let thumb = article.thumbnailURL.flatMap(URL.init(string:)) {
-                AsyncImage(url: thumb) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Color.secondary.opacity(0.1)
-                }
-                .frame(width: 64, height: 64)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                Thumbnail(url: thumb)
             }
         }
         .padding(.vertical, 4)
@@ -118,18 +112,20 @@ struct SourceBadge: View {
             .foregroundStyle(tint)
     }
 
+    private var tint: Color {
+        publication.flatMap { Self.tints[$0] } ?? .secondary
+    }
+
     /// House colours in light mode; lighter versions in dark mode, where the
     /// near-black NYT / New Yorker and the Guardian navy would vanish.
-    private var tint: Color {
-        switch publication {
-        case .economist: .adaptive(light: (0.89, 0.07, 0.04), dark: (1.00, 0.42, 0.36))
-        case .newYorker: .adaptive(light: (0.20, 0.20, 0.20), dark: (0.88, 0.88, 0.88))
-        case .nyt: .adaptive(light: (0.10, 0.10, 0.10), dark: (0.94, 0.94, 0.94))
-        case .guardian: .adaptive(light: (0.02, 0.16, 0.39), dark: (0.48, 0.68, 1.00))
-        case .ara: .adaptive(light: (0.80, 0.10, 0.20), dark: (1.00, 0.45, 0.50))
-        case nil: .secondary
-        }
-    }
+    /// Made once, not on every row drawn.
+    private static let tints: [PublicationID: Color] = [
+        .economist: .adaptive(light: (0.89, 0.07, 0.04), dark: (1.00, 0.42, 0.36)),
+        .newYorker: .adaptive(light: (0.20, 0.20, 0.20), dark: (0.88, 0.88, 0.88)),
+        .nyt: .adaptive(light: (0.10, 0.10, 0.10), dark: (0.94, 0.94, 0.94)),
+        .guardian: .adaptive(light: (0.02, 0.16, 0.39), dark: (0.48, 0.68, 1.00)),
+        .ara: .adaptive(light: (0.80, 0.10, 0.20), dark: (1.00, 0.45, 0.50)),
+    ]
 }
 
 private extension Color {
