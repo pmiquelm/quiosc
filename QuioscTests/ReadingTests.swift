@@ -172,3 +172,15 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertEqual(Diagnostics.short(nil), "?")
     }
 }
+
+final class ReaderPageTests: XCTestCase {
+    func testImagesDecodeAsync() {
+        XCTAssertEqual(
+            NativeReaderPage.asyncImageDecoding(#"<p>a</p><img src="x.jpg"><IMG alt="b">"#),
+            #"<p>a</p><img decoding="async" src="x.jpg"><img decoding="async" alt="b">"#
+        )
+        // Already set, or no image: unchanged.
+        XCTAssertEqual(NativeReaderPage.asyncImageDecoding(#"<img decoding="sync" src="x">"#), #"<img decoding="sync" src="x">"#)
+        XCTAssertEqual(NativeReaderPage.asyncImageDecoding("<p>imgur</p>"), "<p>imgur</p>")
+    }
+}
