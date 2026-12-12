@@ -127,7 +127,7 @@ struct ArticleDetailView: View {
             _ = webView // keep the view alive until the archive is written
             guard case .success(let data) = result, !data.isEmpty else { return }
             Task { @MainActor in
-                try? ArticleArchive.write(data, for: article)
+                try? await ArticleArchive.writeInBackground(data, for: article)
             }
         }
     }

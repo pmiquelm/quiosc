@@ -96,7 +96,13 @@ final class RefreshCoordinator: ObservableObject {
                     }
                 }
             }
-            for await result in group {
+            // Kept until every source has answered (each has a 10-second
+            // timeout), then written in one go, so the lists update once.
+            // Written as each one answered, the list changed several times
+            // over the first seconds after the app came back to the front.
+            var results: [SourceResult] = []
+            for await result in group { results.append(result) }
+            for result in results {
                 persist(result)
                 if let message = result.errorDescription {
                     let name = URL(string: result.sourceID).flatMap { $0.host == nil ? nil : Diagnostics.short($0) } ?? result.sourceID

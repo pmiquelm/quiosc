@@ -99,13 +99,21 @@ enum ContentBlocker {
     private static var compiled: WKContentRuleList?
     private static var compiling: Task<WKContentRuleList?, Never>?
 
-    /// Compiled once per launch; a few milliseconds for a list this size.
+    /// Compiled once, then looked up from WebKit's store on later launches.
     static func ruleList() async -> WKContentRuleList? {
         if let compiled { return compiled }
         if let compiling { return await compiling.value }
         let task = Task { @MainActor () -> WKContentRuleList? in
             let store: WKContentRuleListStore? = WKContentRuleListStore.default()
             guard let store else { return nil }
+            // Compiled on an earlier launch: WebKit keeps it on disk under this
+            // identifier (which changes with the rules), so use that copy.
+            let stored: WKContentRuleList? = await withCheckedContinuation { continuation in
+                store.lookUpContentRuleList(forIdentifier: identifier) { list, _ in
+                    continuation.resume(returning: list)
+                }
+            }
+            if let stored { return stored }
             return await withCheckedContinuation { continuation in
                 store.compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: rulesJSON) { list, error in
                     if error != nil {
