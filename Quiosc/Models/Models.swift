@@ -151,7 +151,62 @@ extension FeedSource {
 enum QuioscStore {
     static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
         let schema = Schema(versionedSchema: QuioscSchemaV1.self)
-        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)
+        if inMemory {
+            let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+            return try ModelContainer(for: schema, configurations: [config])
+        }
+        let config = ModelConfiguration(schema: schema, url: storeURL())
         return try ModelContainer(for: schema, configurations: [config])
+    }
+
+    /// The store lives in the app's own Application Support, not the App Group.
+    ///
+    /// SwiftData's default puts it in the App Group when the app has one. iOS
+    /// kills an app (0xdead10cc) that is suspended while holding a lock on a
+    /// file in a shared container, and SQLite holds one while it writes: a
+    /// refresh saving as the owner left the app was killed that way
+    /// (TestFlight crash, 2026-12-15). The extensions never open the store.
+    static func storeURL() -> URL {
+        let fm = FileManager.default
+        let support = URL.applicationSupportDirectory
+        try? fm.createDirectory(at: support, withIntermediateDirectories: true)
+        let url = support.appending(path: "default.store")
+        guard !fm.fileExists(atPath: url.path), let group = oldGroupStore() else { return url }
+        // One-time move of the old store, with its WAL and shared-memory files,
+        // before anything opens it. Saved stories and paper settings come along.
+        do {
+            for suffix in ["", "-wal", "-shm"] {
+                let from = URL(filePath: group.path + suffix)
+                guard fm.fileExists(atPath: from.path) else { continue }
+                try fm.moveItem(at: from, to: URL(filePath: url.path + suffix))
+            }
+            Diagnostics.shared.log(.app, "database moved out of the shared App Group folder")
+            return url
+        } catch {
+            // Put back what moved, and keep using the old place rather than start empty.
+            for suffix in ["", "-wal", "-shm"] {
+                let to = URL(filePath: group.path + suffix)
+                let from = URL(filePath: url.path + suffix)
+                if fm.fileExists(atPath: from.path), !fm.fileExists(atPath: to.path) {
+                    try? fm.moveItem(at: from, to: to)
+                }
+            }
+            Diagnostics.shared.log(.app, "database could not be moved: \(error.localizedDescription)")
+            return group
+        }
+    }
+
+    /// Where SwiftData put the store by default: the App Group's
+    /// Library/Application Support. Searched for if it is not there.
+    private static func oldGroupStore() -> URL? {
+        let fm = FileManager.default
+        guard let root = fm.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.id) else { return nil }
+        let usual = root.appending(path: "Library/Application Support/default.store")
+        if fm.fileExists(atPath: usual.path) { return usual }
+        let files = fm.enumerator(at: root, includingPropertiesForKeys: nil)
+        while let file = files?.nextObject() as? URL {
+            if file.lastPathComponent == "default.store" { return file }
+        }
+        return nil
     }
 }
