@@ -62,7 +62,7 @@ struct NativeReaderView: UIViewRepresentable {
         private var recording = false
         private var restored = false
         private var lastParagraph: Int?
-        private var saveTask: Task<Void, Never>?
+        private lazy var saver = Debouncer(delay: ReadingPlace.debounce)
         private var scrollObservation: NSKeyValueObservation?
 
         init(onLink: @escaping (URL) -> Void) {
@@ -73,10 +73,8 @@ struct NativeReaderView: UIViewRepresentable {
             scrollObservation = view.scrollView.observe(\.contentOffset, options: [.new]) { [weak self, weak view] _, _ in
                 DispatchQueue.main.async {
                     guard let self, let view, self.recording else { return }
-                    self.saveTask?.cancel()
-                    self.saveTask = Task { @MainActor [weak self, weak view] in
-                        try? await Task.sleep(for: ReadingPlace.debounce)
-                        guard !Task.isCancelled, let self, let view else { return }
+                    self.saver.poke { [weak self, weak view] in
+                        guard let self, let view else { return }
                         self.measure(view)
                     }
                 }
@@ -95,7 +93,7 @@ struct NativeReaderView: UIViewRepresentable {
         /// rather than waiting on a script that may never answer.
         func saveNow(_ view: WKWebView) {
             guard recording else { return }
-            saveTask?.cancel()
+            saver.cancel()
             if let lastParagraph { onParagraph?(lastParagraph) }
         }
 
@@ -194,6 +192,9 @@ enum NativeReaderPage {
         footer: String
     ) -> String {
         let byline = byline.map { "<p class=\"byline\">\(escape($0))</p>" } ?? ""
+        // Photos decode away from scrolling, so a big one coming on screen
+        // does not stop the scroll while it is decoded.
+        let bodyHTML = asyncImageDecoding(bodyHTML)
         let standfirst = standfirst.isEmpty ? "" : "<p class=\"standfirst\">\(escape(standfirst))</p>"
 
         return """
@@ -244,6 +245,15 @@ enum NativeReaderPage {
         </body>
         </html>
         """
+    }
+
+    private static let imageTag = try! NSRegularExpression(pattern: "<img\\b(?![^>]*\\bdecoding=)", options: [.caseInsensitive])
+
+    static func asyncImageDecoding(_ html: String) -> String {
+        guard html.range(of: "<img", options: .caseInsensitive) != nil else { return html }
+        return imageTag.stringByReplacingMatches(
+            in: html, range: NSRange(html.startIndex..., in: html), withTemplate: "<img decoding=\"async\""
+        )
     }
 
     static func escape(_ s: String) -> String {

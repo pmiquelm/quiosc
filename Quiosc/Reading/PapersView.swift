@@ -51,14 +51,14 @@ private struct PaperArticleList: View {
     @EnvironmentObject private var coordinator: RefreshCoordinator
     @Query private var articles: [Article]
     @Query private var feeds: [FeedSource]
-    @Query private var allFeeds: [FeedSource]
+    @Query(filter: #Predicate<FeedSource> { $0.enabled == false }) private var disabledFeeds: [FeedSource]
     @AppStorage(FilterSettings.mutedWordsKey) private var mutedRaw = ""
 
     /// A paper's own page skips turned-off sections and muted words, but not
     /// the Today-only filters (age, left out of Today).
     private var visible: [Article] {
         let filter = StoryFilter(
-            disabledSources: Set(allFeeds.filter { !$0.enabled }.map(\.url)),
+            disabledSources: Set(disabledFeeds.map(\.url)),
             mutedWords: FilterSettings.decodeWords(mutedRaw)
         )
         return articles.filter { filter.allows($0, in: .paper) }
@@ -76,9 +76,11 @@ private struct PaperArticleList: View {
     }
 
     var body: some View {
+        // Once per redraw: the list and the empty check share it.
+        let shown = visible
         List {
-            FeedErrorBanner(feeds: feeds)
-            ForEach(visible) { article in
+            FeedErrorBanner(lines: FeedErrorBanner.lines(feeds))
+            ForEach(shown) { article in
                 NavigationLink(value: article) {
                     ArticleRow(article: article)
                 }
@@ -87,7 +89,7 @@ private struct PaperArticleList: View {
         }
         .listStyle(.plain)
         .overlay {
-            if visible.isEmpty {
+            if shown.isEmpty {
                 ContentUnavailableView("Nothing from this paper yet", systemImage: "newspaper")
             }
         }

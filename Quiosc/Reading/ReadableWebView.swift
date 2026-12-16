@@ -39,6 +39,9 @@ struct ReadableWebView: View {
     @State private var waitedTooLong = false
     @State private var showNoReader = false
     @State private var linkURL: URL?
+    /// The Reader copy's page, made once per extracted page rather than on
+    /// every redraw (it holds the whole story, and the reader compares it).
+    @State private var readerHTML = ReaderHTMLCache()
 
     private enum Phase {
         case pageLoading, pageLoaded, extracting, extracted
@@ -66,6 +69,7 @@ struct ReadableWebView: View {
                 onScrollFraction: onScrollFraction,
                 handle: handle,
                 keepsBarVisible: showsReader || showsCover,
+                isCovered: showsReader,
                 onPageStarted: pageStarted,
                 onPageFinished: pageFinished,
                 onPageFailed: pageFailed
@@ -75,7 +79,7 @@ struct ReadableWebView: View {
 
             if readerShown, let page {
                 NativeReaderView(
-                    html: NativeReaderPage.html(for: page, article: article),
+                    html: readerHTML.html(for: page, article: article),
                     startParagraph: startParagraph,
                     onParagraph: onParagraph,
                     handle: readerHandle
@@ -238,6 +242,19 @@ struct ReadableWebView: View {
             try? await Task.sleep(for: .seconds(3))
             withAnimation { showNoReader = false }
         }
+    }
+}
+
+final class ReaderHTMLCache {
+    private var pageID: UUID?
+    private var html = ""
+
+    func html(for page: ReaderExtractor.Page, article: Article?) -> String {
+        if pageID != page.id {
+            pageID = page.id
+            html = NativeReaderPage.html(for: page, article: article)
+        }
+        return html
     }
 }
 

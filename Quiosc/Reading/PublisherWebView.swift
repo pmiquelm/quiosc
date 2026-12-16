@@ -25,6 +25,10 @@ struct PublisherWebView: View {
     /// True while Reader covers this page: Quiosc's bar stays on screen (it
     /// holds the Reader button) and the site's header is put back.
     var keepsBarVisible = false
+    /// True while Reader's copy covers this page: the page is hidden and its
+    /// media suspended, so it stops drawing (ads, video, animations) under
+    /// the copy being scrolled. Shown again, as it was, when Reader goes.
+    var isCovered = false
     /// The main frame started, finished, or failed to load a page.
     var onPageStarted: (() -> Void)? = nil
     var onPageFinished: (() -> Void)? = nil
@@ -100,6 +104,7 @@ struct PublisherWebView: View {
                 withAnimation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.4)) { chromeHidden = hidden }
             },
             keepsBarVisible: keepsBarVisible,
+            isCovered: isCovered,
             onPageStarted: {
                 failedURL = nil
                 onPageStarted?()
@@ -123,6 +128,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
     let onFailure: (URL?) -> Void
     let onChromeHidden: (Bool) -> Void
     let keepsBarVisible: Bool
+    let isCovered: Bool
     let onPageStarted: (() -> Void)?
     let onPageFinished: (() -> Void)?
     let onPageFailed: (() -> Void)?
@@ -191,6 +197,10 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         context.coordinator.onPageStarted = onPageStarted
         context.coordinator.onPageFinished = onPageFinished
         context.coordinator.onPageFailed = onPageFailed
+        if view.isHidden != isCovered {
+            view.isHidden = isCovered
+            view.setAllMediaPlaybackSuspended(isCovered, completionHandler: nil)
+        }
         if keepsBarVisible {
             // Not during the view update: this reports back into SwiftUI state.
             let coordinator = context.coordinator
@@ -240,7 +250,7 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
         /// first paint at the top does not overwrite it.
         private var recording = false
         private var restoreStarted = false
-        private var saveTask: Task<Void, Never>?
+        private lazy var saver = Debouncer(delay: ReadingPlace.debounce)
 
         // Page events, for Reader
         var onPageStarted: (() -> Void)?
@@ -369,16 +379,14 @@ private struct PublisherWebViewRepresentable: UIViewRepresentable {
 
         private func scheduleSave(_ view: WKWebView) {
             guard recording, onScrollFraction != nil else { return }
-            saveTask?.cancel()
-            saveTask = Task { @MainActor [weak self, weak view] in
-                try? await Task.sleep(for: ReadingPlace.debounce)
-                guard !Task.isCancelled, let self, let view else { return }
+            saver.poke { [weak self, weak view] in
+                guard let self, let view else { return }
                 self.saveFractionNow(view)
             }
         }
 
         func saveFractionNow(_ view: WKWebView) {
-            saveTask?.cancel()
+            saver.cancel()
             guard recording, showsStory(view) else { return }
             onScrollFraction?(currentFraction(view))
         }

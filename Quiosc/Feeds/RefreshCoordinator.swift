@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 import os
+import UIKit
 
 /// Runs every enabled source in parallel, isolated: one dead feed records
 /// `lastError` on its `FeedSource` and leaves its old rows on screen.
@@ -79,7 +80,13 @@ final class RefreshCoordinator: ObservableObject {
         guard !isRefreshing else { return }
         isRefreshing = true
         lastAttemptAt = Date()
-        defer { isRefreshing = false }
+        // If the owner leaves the app mid-refresh, ask iOS for the few seconds
+        // needed to finish the downloads and the save instead of freezing mid-write.
+        let background = UIApplication.shared.beginBackgroundTask(withName: "Refresh")
+        defer {
+            isRefreshing = false
+            if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
+        }
         let started = ContinuousClock.now
         let before = (try? context.fetchCount(FetchDescriptor<Article>())) ?? 0
         var ok = 0
@@ -96,7 +103,13 @@ final class RefreshCoordinator: ObservableObject {
                     }
                 }
             }
-            for await result in group {
+            // Kept until every source has answered (each has a 10-second
+            // timeout), then written in one go, so the lists update once.
+            // Written as each one answered, the list changed several times
+            // over the first seconds after the app came back to the front.
+            var results: [SourceResult] = []
+            for await result in group { results.append(result) }
+            for result in results {
                 persist(result)
                 if let message = result.errorDescription {
                     let name = URL(string: result.sourceID).flatMap { $0.host == nil ? nil : Diagnostics.short($0) } ?? result.sourceID
@@ -124,9 +137,9 @@ final class RefreshCoordinator: ObservableObject {
         let feed = feedSource(url: result.sourceID)
 
         if let message = result.errorDescription {
-            feed?.lastError = message
+            if let feed, feed.lastError != message { feed.lastError = message }
             Logger.refresh.error("source \(result.sourceID, privacy: .public) failed: \(message, privacy: .public)")
-            try? context.save()
+            saveIfChanged()
             return
         }
 
@@ -150,14 +163,19 @@ final class RefreshCoordinator: ObservableObject {
                 }
             }
             feed?.lastSuccessAt = now
-            feed?.lastError = nil
-            try context.save()
+            if feed?.lastError != nil { feed?.lastError = nil }
+            if context.hasChanges { try context.save() }
         } catch {
             context.rollback()
             feed?.lastError = "Could not save: \(Self.describe(error))"
             try? context.save()
             Logger.refresh.error("persist \(result.sourceID, privacy: .public) failed")
         }
+    }
+
+    /// A save redraws every list, so skip it when nothing changed.
+    private func saveIfChanged() {
+        if context.hasChanges { try? context.save() }
     }
 
     private func feedSource(url: String) -> FeedSource? {
@@ -183,9 +201,10 @@ final class RefreshCoordinator: ObservableObject {
             for article in doomed {
                 if let path = article.archivePath { ArticleArchive.remove(relativePath: path) }
             }
-            try context.delete(model: Article.self, where: #Predicate<Article> {
-                !$0.isSaved && $0.publishedAt < cutoff
-            })
+            let old = #Predicate<Article> { !$0.isSaved && $0.publishedAt < cutoff }
+            // Most runs have nothing to prune; a save would still redraw every list.
+            guard try context.fetchCount(FetchDescriptor<Article>(predicate: old)) > 0 else { return }
+            try context.delete(model: Article.self, where: old)
             try context.save()
         } catch {
             Logger.refresh.error("prune failed: \(String(describing: type(of: error)), privacy: .public)")

@@ -23,6 +23,10 @@ struct QuioscApp: App {
         let coordinator = RefreshCoordinator(container: container)
         let prefetcher = ArchivePrefetcher(container: container)
         coordinator.onRefreshFinished = { [weak prefetcher] in
+            // Saving pages for offline loads full publisher pages in a hidden
+            // web view, the heaviest thing the app does. Started at once, it
+            // ran just as the owner came back to the app and began scrolling.
+            try? await Task.sleep(for: ArchivePrefetcher.startDelay)
             await prefetcher?.run()
         }
         _coordinator = StateObject(wrappedValue: coordinator)

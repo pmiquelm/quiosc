@@ -195,20 +195,49 @@ final class ReadingTracker: ObservableObject {
     """
 
     /// Our own page: everything in `<article>`, nothing else.
+    ///
+    /// Runs every `tick` while the story is open, in the page, on the thread
+    /// WebKit also paints with; scanning and counting the whole story each
+    /// time made long stories stutter as they scrolled. The paragraphs and
+    /// their word counts are found once and kept on the page; after that a
+    /// tick only asks where paragraphs are, and finds the first one below the
+    /// screen by halving (they are in reading order), so it looks at a dozen
+    /// paragraphs, not all of them.
     static let documentScript = """
     (function () {
       \(helpers)
       var root = document.querySelector('article');
       if (!root) { return null; }
-      var bottom = window.innerHeight, read = 0, total = 0, blocks = leaves(root);
-      for (var i = 0; i < blocks.length; i++) {
-        var w = words(blocks[i].textContent);
-        if (!w) { continue; }
-        total += w;
-        var s = seen(blocks[i], bottom);
-        if (s > 0) { read += w * s; }
+      var st = window.__quioscDocument;
+      if (!st || st.root !== root) {
+        // `before[i]`: words in the shown paragraphs ahead of paragraph i.
+        // A hidden paragraph (no box) counts in the total but is never read.
+        var list = [], before = [0], total = 0, blocks = leaves(root);
+        for (var i = 0; i < blocks.length; i++) {
+          var w = words(blocks[i].textContent);
+          if (!w) { continue; }
+          total += w;
+          if (!blocks[i].getClientRects().length) { continue; }
+          list.push({ el: blocks[i], words: w });
+          before.push(before[before.length - 1] + w);
+        }
+        st = window.__quioscDocument = { root: root, list: list, before: before, total: total };
       }
-      return { read: Math.floor(read), total: total };
+      var bottom = window.innerHeight, list = st.list;
+      // The first paragraph whose bottom is below the screen; all before it are read.
+      var lo = 0, hi = list.length;
+      while (lo < hi) {
+        var mid = (lo + hi) >> 1;
+        if (list[mid].el.getBoundingClientRect().bottom <= bottom) { lo = mid + 1; } else { hi = mid; }
+      }
+      var read = st.before[lo];
+      // Paragraphs cut by the bottom of the screen count in part.
+      for (var i = lo; i < list.length; i++) {
+        var s = seen(list[i].el, bottom);
+        if (s === 0) { break; }
+        if (s > 0) { read += list[i].words * s; }
+      }
+      return { read: Math.floor(read), total: st.total };
     })()
     """
 
@@ -237,7 +266,12 @@ final class ReadingTracker: ObservableObject {
           for (var i = 0; i < st.list.length; i++) {
             if (!st.list[i].el || !st.list[i].el.isConnected) { st.list[i].el = null; missing = true; }
           }
-          if (missing) {
+          // Looking for the missing ones scans the whole page, which most
+          // pages never stop being (a paragraph the copy rewrote): every few
+          // seconds at most, not every tick.
+          var now = Date.now();
+          if (missing && !(st.scannedAt > now - 10000)) {
+            st.scannedAt = now;
             var byKey = {}, live = leaves(document.body);
             for (var j = 0; j < live.length; j++) {
               var k = key(live[j].textContent);
