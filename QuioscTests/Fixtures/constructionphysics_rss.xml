@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/" version="2.0">
+  <channel>
+    <title><![CDATA[Synthetic Substack fixture]]></title>
+    <item>
+      <title><![CDATA[A Synthetic Essay]]></title>
+      <description><![CDATA[One synthetic sentence about buildings.]]></description>
+      <link>https://www.construction-physics.com/p/a-synthetic-essay</link>
+      <guid isPermaLink="false">https://www.construction-physics.com/p/a-synthetic-essay</guid>
+      <dc:creator><![CDATA[Test Writer]]></dc:creator>
+      <pubDate>Thu, 10 Dec 2026 13:01:59 GMT</pubDate>
+      <enclosure url="https://substackcdn.com/image/synthetic.png" length="0" type="image/jpeg"/>
+      <content:encoded><![CDATA[<p>Full synthetic text that must not be kept.</p>]]></content:encoded>
+    </item>
+  </channel>
+</rss>

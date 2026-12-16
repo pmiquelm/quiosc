@@ -6,6 +6,8 @@ enum PublicationID: String, Codable, CaseIterable, Sendable {
     case nyt
     case guardian
     case ara
+    /// Brian Potter's Substack newsletter (one feed, no sections).
+    case constructionPhysics
 
     var displayName: String {
         switch self {
@@ -14,6 +16,7 @@ enum PublicationID: String, Codable, CaseIterable, Sendable {
         case .nyt: "The New York Times"
         case .guardian: "The Guardian"
         case .ara: "Ara"
+        case .constructionPhysics: "Construction Physics"
         }
     }
 
@@ -25,11 +28,12 @@ enum PublicationID: String, Codable, CaseIterable, Sendable {
         case .nyt: "NYT"
         case .guardian: "Guardian"
         case .ara: "Ara"
+        case .constructionPhysics: "Construction Physics"
         }
     }
 
     /// The order of the Papers tab.
-    static let papersOrder: [PublicationID] = [.economist, .newYorker, .nyt, .guardian, .ara]
+    static let papersOrder: [PublicationID] = [.economist, .newYorker, .nyt, .guardian, .ara, .constructionPhysics]
 }
 
 struct ArticleDraft: Sendable, Equatable {
