@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 import os
+import UIKit
 
 /// Runs every enabled source in parallel, isolated: one dead feed records
 /// `lastError` on its `FeedSource` and leaves its old rows on screen.
@@ -79,7 +80,13 @@ final class RefreshCoordinator: ObservableObject {
         guard !isRefreshing else { return }
         isRefreshing = true
         lastAttemptAt = Date()
-        defer { isRefreshing = false }
+        // If the owner leaves the app mid-refresh, ask iOS for the few seconds
+        // needed to finish the downloads and the save instead of freezing mid-write.
+        let background = UIApplication.shared.beginBackgroundTask(withName: "Refresh")
+        defer {
+            isRefreshing = false
+            if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
+        }
         let started = ContinuousClock.now
         let before = (try? context.fetchCount(FetchDescriptor<Article>())) ?? 0
         var ok = 0
