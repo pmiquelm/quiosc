@@ -3,8 +3,10 @@ import UniformTypeIdentifiers
 
 /// "Quiosc" in the share sheet. Takes the web link being shared (Safari, or
 /// any app that shares a link or text with a link in it), drops it in the
-/// App Group inbox, says so for a moment and closes. The app saves it as an
-/// "Ad hoc" story the next time it comes to the front.
+/// App Group inbox, fetches the page's title and picture, says so and closes.
+/// The app turns it into a saved "Ad hoc" story when it next opens or runs in
+/// the background (an extension cannot write to the app's database, which is
+/// in the app's own container, nor wake the app).
 final class ShareViewController: UIViewController {
     private let card = UIView()
     private let icon = UIImageView()
@@ -53,7 +55,14 @@ final class ShareViewController: UIViewController {
         Task { @MainActor in
             let found = await Self.findLink(in: extensionContext?.inputItems as? [NSExtensionItem] ?? [])
             if let found {
-                ShareInbox.add(.init(url: found.url.absoluteString, title: found.title, sharedAt: Date()))
+                // Kept at once: if the page fetch below is cut short, the link is still saved.
+                var item = ShareInbox.Item(url: found.url.absoluteString, title: found.title, sharedAt: Date())
+                ShareInbox.add(item)
+                show("Saving…", symbol: "arrow.down.circle")
+                if let page = await Self.fetchPage(found.url) {
+                    item.page = page
+                    ShareInbox.add(item)
+                }
                 show("Saved to Quiosc", symbol: "checkmark.circle.fill")
             } else {
                 show("Quiosc can only save web pages", symbol: "xmark.circle")
@@ -99,6 +108,29 @@ final class ShareViewController: UIViewController {
             }
         }
         return nil
+    }
+
+    /// The page's title, summary and picture, so the story is complete in
+    /// Quiosc without waiting for the app to open. A few seconds at most:
+    /// the share sheet should not hang on a slow site.
+    private static func fetchPage(_ url: URL) async -> ShareInbox.Page? {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 6
+        config.waitsForConnectivity = false
+        // Same as the app's QuioscHTTP.userAgent: a reader, not a browser.
+        config.httpAdditionalHeaders = ["User-Agent": "Quiosc/1.0 (personal RSS reader; +quiosc)"]
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+        guard let fetched = try? await session.data(from: url),
+              let status = (fetched.1 as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else { return nil }
+        let meta = PageMetadata.parse(html: PageMetadata.decode(fetched.0), pageURL: fetched.1.url ?? url)
+        return ShareInbox.Page(
+            title: meta.title,
+            summary: meta.summary,
+            imageURL: meta.imageURL?.absoluteString,
+            siteName: meta.siteName,
+            author: meta.author
+        )
     }
 
     private static func isWeb(_ url: URL) -> Bool {

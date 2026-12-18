@@ -46,10 +46,19 @@ enum BackgroundRefresh {
     static func run() async {
         Diagnostics.shared.log(.background, "hourly refresh started")
         schedule()
+        await importShared()
         await RefreshCoordinator.current?.refreshAll()
         Diagnostics.shared.log(.background, "hourly refresh finished")
         Diagnostics.shared.flush()
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastRefreshKey)
+    }
+
+    /// Pages shared to Quiosc since it last ran, so they are stories (and,
+    /// overnight, saved for offline) before the owner opens the app.
+    @MainActor
+    private static func importShared() async {
+        guard let context = RefreshCoordinator.current?.container.mainContext else { return }
+        await AdHocImport.run(context: context)
     }
 
     /// Must be called before the app finishes launching.
@@ -65,6 +74,7 @@ enum BackgroundRefresh {
         Diagnostics.shared.log(.background, "overnight run started")
         schedule()
         let work = Task { @MainActor in
+            await importShared()
             // Without the prefetch hook: the queue runs here, in this task.
             await RefreshCoordinator.current?.refreshAll(thenPrefetch: false)
             UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastOvernightKey)

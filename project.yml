@@ -98,7 +98,7 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: YES
 
   # "Quiosc" in the share sheet: hands a link to the app through the App Group.
-  # Only the two shared files it needs; no Family Controls.
+  # Only the files it needs (inbox, page title parser); no Family Controls.
   QuioscShare:
     type: app-extension
     platform: iOS
@@ -106,6 +106,8 @@ targets:
       - path: QuioscShare
       - path: Shared/AppGroup.swift
       - path: Shared/ShareInbox.swift
+      - path: Quiosc/Feeds/PageMetadata.swift
+      - path: Quiosc/Feeds/HTMLText.swift
     settings:
       base:
         PRODUCT_NAME: QuioscShare

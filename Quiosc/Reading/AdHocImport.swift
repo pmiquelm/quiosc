@@ -6,7 +6,9 @@ import SwiftData
 /// Each link waiting in `ShareInbox` becomes a saved story under the "Ad hoc"
 /// paper, dated when it was shared so it shows at the top of Saved. A link
 /// that is already a story (an Economist page that is also in a feed) is just
-/// saved. The page is then fetched once for its title, summary and picture.
+/// saved. Title, summary and picture come from the share extension, which
+/// fetched the page as it was shared; if it could not, the page is fetched here.
+/// Runs when the app comes to the front and in each background refresh.
 @MainActor
 enum AdHocImport {
     static let sourceID = "adhoc"
@@ -33,13 +35,18 @@ enum AdHocImport {
             }
             let article = Article(draft: draft(for: url, item: item), sourceID: sourceID, fetchedAt: Date())
             article.isSaved = true
+            if let page = item.page {
+                apply(PageMetadata(page), to: article)
+            } else {
+                added.append(article)
+            }
             context.insert(article)
-            added.append(article)
             Diagnostics.shared.log(.app, "shared page added: \(url.host ?? "")\(url.path)")
         }
         try? context.save()
         ArchivePrefetcher.saveSoon()
 
+        // Only pages the share extension could not fetch in time.
         for article in added {
             await fillIn(article, session: session)
         }
@@ -75,5 +82,17 @@ enum AdHocImport {
         if let i = meta.imageURL { article.thumbnailURL = i.absoluteString }
         if let n = meta.siteName, !n.isEmpty { article.section = n }
         if let a = meta.author, !a.isEmpty { article.byline = a }
+    }
+}
+
+extension PageMetadata {
+    init(_ page: ShareInbox.Page) {
+        self.init(
+            title: page.title,
+            summary: page.summary,
+            imageURL: page.imageURL.flatMap(URL.init(string:)),
+            siteName: page.siteName,
+            author: page.author
+        )
     }
 }

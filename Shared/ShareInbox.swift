@@ -15,6 +15,19 @@ enum ShareInbox {
         /// the page's own title replaces it once fetched.
         var title: String?
         var sharedAt: Date
+        /// Filled in by the share extension from the page itself, so the
+        /// story is complete the moment the app takes it, offline included.
+        /// Nil if the page could not be fetched; the app then tries again.
+        var page: Page?
+    }
+
+    /// The page's own title, summary, picture, site name and author.
+    struct Page: Codable, Equatable, Sendable {
+        var title: String?
+        var summary: String?
+        var imageURL: String?
+        var siteName: String?
+        var author: String?
     }
 
     static func add(_ item: Item, defaults: UserDefaults = AppGroup.defaults) {

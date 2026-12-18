@@ -72,4 +72,19 @@ final class SharedPageTests: XCTestCase {
         let bare = AdHocImport.draft(for: url, item: .init(url: url.absoluteString, title: nil, sharedAt: shared))
         XCTAssertEqual(bare.title, "example.com")
     }
+
+    @MainActor
+    func testPageFetchedAtShareTimeFillsTheStory() throws {
+        let url = URL(string: "https://www.example.com/a")!
+        let item = ShareInbox.Item(
+            url: url.absoluteString, title: "Hint", sharedAt: Date(),
+            page: .init(title: "Real title", summary: "About it.", imageURL: "https://example.com/i.jpg", siteName: "Example", author: nil)
+        )
+        let article = Article(draft: AdHocImport.draft(for: url, item: item), sourceID: AdHocImport.sourceID, fetchedAt: Date())
+        AdHocImport.apply(PageMetadata(try XCTUnwrap(item.page)), to: article)
+        XCTAssertEqual(article.title, "Real title")
+        XCTAssertEqual(article.standfirst, "About it.")
+        XCTAssertEqual(article.thumbnailURL, "https://example.com/i.jpg")
+        XCTAssertEqual(article.section, "Example")
+    }
 }
