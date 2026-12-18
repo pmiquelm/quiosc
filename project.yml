@@ -1,5 +1,5 @@
 # XcodeGen spec. On the Mac:  brew install xcodegen && xcodegen generate
-# This produces Quiosc.xcodeproj with the four targets from DESIGN.md.
+# This produces Quiosc.xcodeproj with the targets from DESIGN.md, plus the share extension.
 # Re-run it after adding or removing a source file instead of hand-editing project.pbxproj.
 name: Quiosc
 options:
@@ -47,6 +47,7 @@ targets:
       - target: QuioscMonitor
       - target: QuioscShieldConfig
       - target: QuioscShieldAction
+      - target: QuioscShare
 
   QuioscMonitor:
     type: app-extension
@@ -94,6 +95,25 @@ targets:
         INFOPLIST_FILE: QuioscShieldAction/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: QuioscShieldAction/QuioscShieldAction.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+  # "Quiosc" in the share sheet: hands a link to the app through the App Group.
+  # Only the two shared files it needs; no Family Controls.
+  QuioscShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: QuioscShare
+      - path: Shared/AppGroup.swift
+      - path: Shared/ShareInbox.swift
+    settings:
+      base:
+        PRODUCT_NAME: QuioscShare
+        TARGETED_DEVICE_FAMILY: "1"  # iPhone only; XcodeGen's target preset would add iPad
+        PRODUCT_BUNDLE_IDENTIFIER: com.miquelmir.quiosc.share
+        INFOPLIST_FILE: QuioscShare/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: QuioscShare/QuioscShare.entitlements
         APPLICATION_EXTENSION_API_ONLY: YES
 
   QuioscTests:

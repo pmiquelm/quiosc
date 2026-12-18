@@ -108,7 +108,7 @@ final class UsageStatsTests: XCTestCase {
         XCTAssertEqual(s.end, date(2026, 11, 30, 0))
         XCTAssertEqual(s.buckets.first?.publication, .ara)
         XCTAssertEqual(s.buckets.first { $0.publication == .nyt }?.totals.stories, 2)
-        XCTAssertEqual(s.papers.map(\.publication), PublicationID.papersOrder)
+        XCTAssertEqual(s.papers.map(\.publication), PublicationID.allOrder)
         XCTAssertEqual(s.papers.first { $0.publication == .economist }?.totals.stories, 0)
     }
 

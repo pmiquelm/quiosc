@@ -202,6 +202,8 @@ struct PaperSettingsView: View {
             "Each section is a part of the weekly paper."
         case .constructionPhysics:
             "Every post: the essays and the weekly Reading List."
+        case .adHoc:
+            "Pages shared to Quiosc from other apps."
         }
     }
 }

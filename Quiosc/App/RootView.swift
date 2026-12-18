@@ -6,6 +6,7 @@ struct RootView: View {
     @EnvironmentObject private var coordinator: RefreshCoordinator
     @EnvironmentObject private var limits: LimitsController
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.modelContext) private var modelContext
 
     var body: some View {
         TabView(selection: $router.tab) {
@@ -40,6 +41,7 @@ struct RootView: View {
             .tag(AppTab.settings)
         }
         .task {
+            await AdHocImport.run(context: modelContext)
             coordinator.prune()
             await coordinator.refreshIfStale()
         }
@@ -53,6 +55,8 @@ struct RootView: View {
                     router.showToday()
                 }
                 limits.reload()
+                // Pages shared to Quiosc from other apps since it was last open.
+                Task { await AdHocImport.run(context: modelContext) }
                 Task { await coordinator.refreshIfStale() }
             case .background:
                 BackgroundRefresh.schedule()

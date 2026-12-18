@@ -36,6 +36,12 @@ final class StoryFilterTests: XCTestCase {
         XCTAssertTrue(allows(filter, publication: .ara))
     }
 
+    func testSharedPagesStayOutOfToday() {
+        let filter = StoryFilter()
+        XCTAssertFalse(allows(filter, publication: .adHoc, saved: true))
+        XCTAssertTrue(allows(filter, publication: .adHoc, saved: true, in: .paper))
+    }
+
     func testTurnedOffSectionHidesEverywhere() {
         let filter = StoryFilter(disabledSources: ["off"])
         XCTAssertFalse(allows(filter, source: "off"))
@@ -76,7 +82,7 @@ final class CatalogChoiceTests: XCTestCase {
 
     func testEveryPaperOffersSeveralSections() {
         // A newsletter is one feed; only the papers have sections.
-        for publication in PublicationID.allCases where publication != .constructionPhysics {
+        for publication in PublicationID.papersOrder where publication != .constructionPhysics {
             XCTAssertGreaterThan(FeedCatalog.defaults.filter { $0.publication == publication }.count, 5, publication.rawValue)
         }
     }

@@ -145,8 +145,8 @@ struct UsageView: View {
             .foregroundStyle(by: .value("Paper", bucket.publication.shortName))
         }
         .chartForegroundStyleScale(
-            domain: PublicationID.papersOrder.map(\.shortName),
-            range: PublicationID.papersOrder.map(\.usageColor)
+            domain: PublicationID.allOrder.map(\.shortName),
+            range: PublicationID.allOrder.map(\.usageColor)
         )
         .chartXScale(domain: stats.start...stats.end)
         .chartXAxis {
@@ -265,6 +265,7 @@ extension PublicationID {
         case .guardian: .blue
         case .ara: .orange
         case .constructionPhysics: .teal
+        case .adHoc: .brown
         }
     }
 }

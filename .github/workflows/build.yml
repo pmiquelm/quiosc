@@ -144,7 +144,10 @@ jobs:
           for b in build/Quiosc.xcarchive/Products/Applications/Quiosc.app \
                    build/Quiosc.xcarchive/Products/Applications/Quiosc.app/PlugIns/*.appex; do
             ents="$(codesign -d --entitlements - --xml "$b" 2>/dev/null)"
-            for k in com.apple.developer.family-controls com.apple.security.application-groups; do
+            keys="com.apple.developer.family-controls com.apple.security.application-groups"
+            # The share extension only passes links to the app: App Group, no Family Controls.
+            [ "$(basename "$b")" = QuioscShare.appex ] && keys="com.apple.security.application-groups"
+            for k in $keys; do
               if ! grep -q "$k" <<<"$ents"; then
                 echo "::error::$(basename "$b") is missing the $k entitlement."
                 fail=1
