@@ -28,7 +28,7 @@ The code compiles with Xcode 26.6 on GitHub Actions, and all 44 unit tests pass.
 | Read time on rows (paper's own figure, else words at your speed), "x/y min" while under way, auto-save at 10% read | yes | not yet seen on a phone |
 | Overnight background refresh and offline saving (PR 9), plugged in; "Last background update" in Settings | yes | not yet seen on a phone |
 | Settings › Diagnostics: event log (refreshes, offline saving, saved copies, background runs) and app state, to copy and send | yes | not yet seen on a phone |
-| Share to Quiosc: a "Quiosc" share-sheet extension; shared pages go to Saved and to Papers › Ad hoc | yes | not yet seen on a phone |
+| Share to Quiosc: a "Quiosc" share-sheet extension keeps the whole page (pictures included) as it is shared, for offline; shared pages go to Saved and to Papers › Ad hoc | yes | not yet seen on a phone |
 | PRs 8–10, rest | not started | — |
 
 ## How building works

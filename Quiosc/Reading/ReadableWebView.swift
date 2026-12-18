@@ -49,12 +49,17 @@ struct ReadableWebView: View {
 
     /// Reader for this screen: the app-wide switch, or a saved copy of the
     /// story with "Saved copies in Reader" on (owner request 2026-12-01: the
-    /// saved page itself looks dated), unless the button said otherwise here.
+    /// saved page itself looks dated), unless the button said otherwise here
+    /// or the story is a page the owner shared.
     private var readerShown: Bool {
-        readerHere ?? (readerOn || (savedCopiesInReader && isSavedCopyOnScreen))
+        readerHere ?? (readerOn || (savedCopiesInReader && isSavedCopyOnScreen && !isSharedPage))
     }
 
     private var isSavedCopyOnScreen: Bool { handle.showingSavedCopy && isStoryOnScreen }
+
+    /// A page the owner shared shows as the whole page, pictures and all
+    /// (owner request 2026-12-18); the Reader button still switches it.
+    private var isSharedPage: Bool { article?.publication == .adHoc }
 
     private var showsReader: Bool { readerShown && page != nil }
     private var showsCover: Bool { readerShown && page == nil && phase != .extracted && !waitedTooLong }

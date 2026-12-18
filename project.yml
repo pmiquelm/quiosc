@@ -104,6 +104,11 @@ targets:
     platform: iOS
     sources:
       - path: QuioscShare
+        excludes:
+          - "SharePage.js"
+      # Run by Safari in the shared page, never compiled.
+      - path: QuioscShare/SharePage.js
+        buildPhase: resources
       - path: Shared/AppGroup.swift
       - path: Shared/ShareInbox.swift
       - path: Quiosc/Feeds/PageMetadata.swift

@@ -19,6 +19,10 @@ enum ShareInbox {
         /// story is complete the moment the app takes it, offline included.
         /// Nil if the page could not be fetched; the app then tries again.
         var page: Page?
+        /// A whole copy of the page (web archive, pictures included), made by
+        /// the share extension: file name in `pagesFolder`. The app moves it
+        /// to its own storage and opens it offline.
+        var archiveFile: String?
     }
 
     /// The page's own title, summary, picture, site name and author.
@@ -28,6 +32,13 @@ enum ShareInbox {
         var imageURL: String?
         var siteName: String?
         var author: String?
+    }
+
+    /// Where the share extension leaves web archives for the app. Plain
+    /// files written whole (no database: see `QuioscStore.storeURL`).
+    static var pagesFolder: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroup.id)?
+            .appendingPathComponent("SharedPages", isDirectory: true)
     }
 
     static func add(_ item: Item, defaults: UserDefaults = AppGroup.defaults) {

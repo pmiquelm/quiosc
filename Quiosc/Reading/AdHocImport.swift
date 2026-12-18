@@ -20,6 +20,7 @@ enum AdHocImport {
         defer { running = false }
 
         let items = ShareInbox.takeAll()
+        defer { removeLeftoverCopies() }
         guard !items.isEmpty else { return }
 
         var added: [Article] = []
@@ -30,6 +31,7 @@ enum AdHocImport {
             let existing = try? context.fetch(FetchDescriptor<Article>(predicate: #Predicate { $0.canonicalURL == key })).first
             if let existing {
                 existing.isSaved = true
+                adoptCopy(item, for: existing)
                 Diagnostics.shared.log(.app, "shared page already a story, saved: \(url.host ?? "")\(url.path)")
                 continue
             }
@@ -41,6 +43,7 @@ enum AdHocImport {
                 added.append(article)
             }
             context.insert(article)
+            adoptCopy(item, for: article)
             Diagnostics.shared.log(.app, "shared page added: \(url.host ?? "")\(url.path)")
         }
         try? context.save()
@@ -51,6 +54,33 @@ enum AdHocImport {
             await fillIn(article, session: session)
         }
         if !added.isEmpty { try? context.save() }
+    }
+
+    /// The whole page the share extension saved, moved into Quiosc's own
+    /// storage, so the story opens offline at once.
+    private static func adoptCopy(_ item: ShareInbox.Item, for article: Article) {
+        guard let name = item.archiveFile, let folder = ShareInbox.pagesFolder else { return }
+        let file = folder.appendingPathComponent(name)
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        do {
+            try ArticleArchive.adopt(file, for: article)
+            Diagnostics.shared.log(.app, "shared page: whole copy kept")
+        } catch {
+            Diagnostics.shared.log(.app, "shared page: copy could not be kept: \(error.localizedDescription)")
+        }
+    }
+
+    /// Copies no inbox entry points at (the same page shared twice). Only
+    /// old ones: a copy from a share still in progress is not in the inbox yet.
+    private static func removeLeftoverCopies() {
+        guard let folder = ShareInbox.pagesFolder else { return }
+        let fm = FileManager.default
+        let files = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        let cutoff = Date().addingTimeInterval(-3600)
+        for file in files {
+            let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            if date < cutoff { try? fm.removeItem(at: file) }
+        }
     }
 
     static func draft(for url: URL, item: ShareInbox.Item) -> ArticleDraft {

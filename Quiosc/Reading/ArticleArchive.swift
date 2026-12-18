@@ -103,14 +103,30 @@ enum ArticleArchive {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
     }
 
-    static func relativePath(for canonicalURL: String) -> String {
+    /// Copies of pages the owner shared to Quiosc. In Application Support,
+    /// not Caches: iOS never purges them, and turning offline saving off or
+    /// a new archive version leaves them alone. Deleted with their story.
+    static let keptFolder = "kept"
+
+    static func relativePath(for canonicalURL: String, kept: Bool = false) -> String {
         let digest = SHA256.hash(data: Data(canonicalURL.utf8))
         let hex = digest.map { String(format: "%02x", $0) }.joined()
-        return "\(folder)/\(hex).webarchive"
+        return "\(kept ? keptFolder : folder)/\(hex).webarchive"
+    }
+
+    static func relativePath(for article: Article) -> String {
+        relativePath(for: article.canonicalURL, kept: article.publication == .adHoc)
+    }
+
+    static func isKept(_ relativePath: String) -> Bool {
+        relativePath.hasPrefix(keptFolder + "/")
     }
 
     static func fileURL(relativePath: String) -> URL {
-        cachesDirectory.appendingPathComponent(relativePath)
+        if isKept(relativePath) {
+            return URL.applicationSupportDirectory.appendingPathComponent(relativePath)
+        }
+        return cachesDirectory.appendingPathComponent(relativePath)
     }
 
     /// The archive for this row, only if it is still on disk. iOS may purge
@@ -123,23 +139,44 @@ enum ArticleArchive {
 
     @MainActor
     static func write(_ data: Data, for article: Article) throws {
-        let relative = relativePath(for: article.canonicalURL)
+        let relative = relativePath(for: article)
         let url = fileURL(relativePath: relative)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
-        article.archivePath = relative
+        replacePath(of: article, with: relative)
     }
 
     /// The same, with the file written off the main thread: a saved page is
     /// often several megabytes.
     @MainActor
     static func writeInBackground(_ data: Data, for article: Article) async throws {
-        let relative = relativePath(for: article.canonicalURL)
+        let relative = relativePath(for: article)
         let url = fileURL(relativePath: relative)
         try await Task.detached(priority: .utility) {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: url, options: .atomic)
         }.value
+        replacePath(of: article, with: relative)
+    }
+
+    /// A shared page's copy moved into Quiosc's own storage (`AdHocImport`).
+    @MainActor
+    static func adopt(_ file: URL, for article: Article) throws {
+        // Kept even for a feed story: the owner shared it to have it.
+        let relative = relativePath(for: article.canonicalURL, kept: true)
+        let url = fileURL(relativePath: relative)
+        let fm = FileManager.default
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if fm.fileExists(atPath: url.path) { try fm.removeItem(at: url) }
+        try fm.moveItem(at: file, to: url)
+        replacePath(of: article, with: relative)
+    }
+
+    /// A story that had a copy in the other place (a feed story shared, so
+    /// now kept) loses the old file.
+    @MainActor
+    private static func replacePath(of article: Article, with relative: String) {
+        if let old = article.archivePath, old != relative { remove(relativePath: old) }
         article.archivePath = relative
     }
 
@@ -206,7 +243,7 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         guard let site = PrefetchSettings.siteKey(url), PrefetchSettings.markReady(site) else { return }
         let descriptor = FetchDescriptor<Article>(predicate: #Predicate { $0.archivePath != nil })
         for article in (try? context.fetch(descriptor)) ?? [] {
-            guard let path = article.archivePath,
+            guard let path = article.archivePath, !ArticleArchive.isKept(path),
                   article.url.flatMap(PrefetchSettings.siteKey) == site else { continue }
             ArticleArchive.remove(relativePath: path)
             article.archivePath = nil
@@ -269,10 +306,11 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         } while rerunRequested && canContinue()
     }
 
-    /// Turning prefetch off deletes every archive.
+    /// Turning prefetch off deletes every archive but shared pages' copies.
     func clearAll() {
         let descriptor = FetchDescriptor<Article>(predicate: #Predicate { $0.archivePath != nil })
         for article in (try? context.fetch(descriptor)) ?? [] {
+            guard let path = article.archivePath, !ArticleArchive.isKept(path) else { continue }
             article.archivePath = nil
         }
         try? context.save()
@@ -290,7 +328,7 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
     }
 
     /// Every saved story that opens as a web page on a site the owner has
-    /// opened, newest first. No age or filter limit: saving it is the choice.
+    /// opened (any site, for a shared page), newest first. No age or filter limit: saving it is the choice.
     private func savedWebStories() -> [Article] {
         guard PrefetchSettings.keepSaved else { return [] }
         let ready = PrefetchSettings.readySites
@@ -302,7 +340,9 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
             guard article.nativeBodyHTML == nil,
                   let url = article.url, url.scheme == "https",
                   let site = PrefetchSettings.siteKey(url) else { return false }
-            return ready.contains(site)
+            // A page the owner shared is wanted whole whatever the site: the
+            // readable-article check still keeps out banners and login walls.
+            return ready.contains(site) || article.publication == .adHoc
         }
     }
 
