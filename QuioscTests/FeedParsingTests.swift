@@ -146,7 +146,7 @@ final class APIParsingTests: XCTestCase {
 final class FeedCatalogTests: XCTestCase {
     func testCatalogCoversFivePapersAndSkipsRejectedFeeds() {
         let urls = FeedCatalog.defaults.map(\.url)
-        XCTAssertEqual(Set(FeedCatalog.defaults.map(\.publication)), Set(PublicationID.allCases))
+        XCTAssertEqual(Set(FeedCatalog.defaults.map(\.publication)), Set(PublicationID.papersOrder))
         XCTAssertFalse(urls.contains { $0.contains("the-world-this-week") })
         XCTAssertFalse(urls.contains("https://www.economist.com/latest/rss.xml"))
         XCTAssertFalse(urls.contains { $0.contains("1059148") }, "numeric Ara climate feed")

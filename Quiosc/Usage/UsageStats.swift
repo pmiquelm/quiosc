@@ -166,12 +166,12 @@ struct UsageStats: Equatable {
         }
 
         let buckets = perBucket.keys.sorted().flatMap { date in
-            PublicationID.papersOrder.compactMap { publication -> Bucket? in
+            PublicationID.allOrder.compactMap { publication -> Bucket? in
                 guard let t = perBucket[date]?[publication] else { return nil }
                 return Bucket(start: date, publication: publication, totals: t)
             }
         }
-        let papers = PublicationID.papersOrder.map { Paper(publication: $0, totals: perPaper[$0] ?? Totals()) }
+        let papers = PublicationID.allOrder.map { Paper(publication: $0, totals: perPaper[$0] ?? Totals()) }
 
         return UsageStats(
             start: start,

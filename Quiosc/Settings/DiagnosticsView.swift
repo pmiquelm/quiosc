@@ -91,7 +91,7 @@ struct DiagnosticsView: View {
 
         let articles = (try? context.fetch(FetchDescriptor<Article>())) ?? []
         out.append("\n== Stories ==")
-        for p in PublicationID.papersOrder {
+        for p in PublicationID.allOrder {
             let mine = articles.filter { $0.publication == p }
             let onDisk = mine.filter { ArticleArchive.existingFile(for: $0) != nil }.count
             let marked = mine.filter { $0.archivePath != nil }.count

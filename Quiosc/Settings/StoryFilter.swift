@@ -93,6 +93,8 @@ struct StoryFilter {
         if disabledSources.contains(sourceID) { return false }
         if isMuted(title) || isMuted(standfirst) { return false }
         guard place == .today else { return true }
+        // Shared pages are the owner's own picks, kept in Saved and Papers › Ad hoc, not news.
+        if publication == .adHoc { return false }
         if let publication, excludedFromToday.contains(publication) { return false }
         if hideNewYorkerExtras, isHiddenByDefault { return false }
         if todayMaxDays < FilterSettings.defaultMaxDays, !isSaved,
