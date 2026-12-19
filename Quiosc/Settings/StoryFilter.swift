@@ -8,7 +8,8 @@ enum FilterSettings {
     static let todayExcludedKey = "filter.todayExcludedPapers"
     /// Muted words and phrases, one per line.
     static let mutedWordsKey = "filter.mutedWords"
-    /// Today shows stories from this many days back. 14 = everything kept.
+    /// Today shows stories from this many days back, at most 14. Older
+    /// stories each paper keeps (its newest 10) show only on its own page.
     static let todayMaxDaysKey = "filter.todayMaxDays"
     /// New Yorker podcasts, cartoons, humor, festival, video, listings, gift guides.
     static let hideNewYorkerExtrasKey = "filter.hideNewYorkerExtras"
@@ -97,8 +98,7 @@ struct StoryFilter {
         if publication == .adHoc { return false }
         if let publication, excludedFromToday.contains(publication) { return false }
         if hideNewYorkerExtras, isHiddenByDefault { return false }
-        if todayMaxDays < FilterSettings.defaultMaxDays, !isSaved,
-           publishedAt < now.addingTimeInterval(-Double(todayMaxDays) * 86_400) {
+        if !isSaved, publishedAt < now.addingTimeInterval(-Double(min(todayMaxDays, FilterSettings.defaultMaxDays)) * 86_400) {
             return false
         }
         return true

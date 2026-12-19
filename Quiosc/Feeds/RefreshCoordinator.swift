@@ -14,6 +14,10 @@ final class RefreshCoordinator: ObservableObject {
 
     static let foregroundStaleness: TimeInterval = 5 * 60
     static let retentionDays = 14
+    /// Owner rule 2026-12-19: each paper keeps its newest stories this many,
+    /// however old, so a paper that posts once a week (Construction Physics,
+    /// claude.dev) never has an empty page. Older than that: `retentionDays`.
+    static let keepNewestPerPaper = 10
 
     @Published private(set) var isRefreshing = false
     @Published private(set) var lastAttemptAt: Date?
@@ -148,6 +152,10 @@ final class RefreshCoordinator: ObservableObject {
             let existing = try context.fetch(FetchDescriptor<Article>(predicate: #Predicate { keys.contains($0.canonicalURL) }))
             var byURL = Dictionary(existing.map { ($0.canonicalURL, $0) }, uniquingKeysWith: { first, _ in first })
             let cutoff = Self.retentionCutoff(now: now)
+            // A feed's newest few go in whatever their age (`keepNewestPerPaper`);
+            // the prune then trims each paper to its newest across all its feeds.
+            let newest = Set(result.drafts.sorted { $0.publishedAt > $1.publishedAt }
+                .prefix(Self.keepNewestPerPaper).map { $0.canonicalURL.absoluteString })
 
             for draft in result.drafts {
                 let key = draft.canonicalURL.absoluteString
@@ -155,8 +163,9 @@ final class RefreshCoordinator: ObservableObject {
                     article.merge(draft, policy: result.policy)
                 } else {
                     // Some feeds carry years of backlog (Economist sections: 300 items).
-                    // Nothing older than the retention window is inserted.
-                    guard draft.publishedAt >= cutoff else { continue }
+                    // Nothing older than the retention window is inserted,
+                    // except the feed's newest few.
+                    guard draft.publishedAt >= cutoff || newest.contains(key) else { continue }
                     let article = Article(draft: draft, sourceID: result.sourceID, fetchedAt: now)
                     context.insert(article)
                     byURL[key] = article
@@ -190,24 +199,39 @@ final class RefreshCoordinator: ObservableObject {
         Calendar.current.date(byAdding: .day, value: -retentionDays, to: now) ?? now
     }
 
-    /// On launch and after each refresh. Saved rows stay until unsaved.
+    /// On launch and after each refresh. Saved rows stay until unsaved, and
+    /// each paper's newest `keepNewestPerPaper` stay whatever their age.
     func prune(now: Date = Date()) {
         let cutoff = Self.retentionCutoff(now: now)
         do {
-            // Archives go with their rows.
-            let doomed = try context.fetch(FetchDescriptor<Article>(predicate: #Predicate<Article> {
-                !$0.isSaved && $0.publishedAt < cutoff && $0.archivePath != nil
+            let old = try context.fetch(FetchDescriptor<Article>(predicate: #Predicate<Article> {
+                !$0.isSaved && $0.publishedAt < cutoff
             }))
-            for article in doomed {
-                if let path = article.archivePath { ArticleArchive.remove(relativePath: path) }
-            }
-            let old = #Predicate<Article> { !$0.isSaved && $0.publishedAt < cutoff }
             // Most runs have nothing to prune; a save would still redraw every list.
-            guard try context.fetchCount(FetchDescriptor<Article>(predicate: old)) > 0 else { return }
-            try context.delete(model: Article.self, where: old)
+            guard !old.isEmpty else { return }
+            let kept = try newestPerPaper()
+            let doomed = old.filter { !kept.contains($0.canonicalURL) }
+            guard !doomed.isEmpty else { return }
+            for article in doomed {
+                // Archives go with their rows.
+                if let path = article.archivePath { ArticleArchive.remove(relativePath: path) }
+                context.delete(article)
+            }
             try context.save()
         } catch {
             Logger.refresh.error("prune failed: \(String(describing: type(of: error)), privacy: .public)")
         }
+    }
+
+    /// The canonical URLs of each paper's newest stories, saved or not.
+    private func newestPerPaper() throws -> Set<String> {
+        var urls = Set<String>()
+        for publication in PublicationID.allCases {
+            let raw = publication.rawValue
+            var d = FetchDescriptor<Article>(predicate: #Predicate { $0.publicationRaw == raw }, sortBy: Article.newestFirst)
+            d.fetchLimit = Self.keepNewestPerPaper
+            urls.formUnion(try context.fetch(d).map(\.canonicalURL))
+        }
+        return urls
     }
 }

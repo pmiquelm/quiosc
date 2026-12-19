@@ -1062,6 +1062,8 @@ try context.delete(model: Article.self, where: #Predicate<Article> {
 
 Saved rows stay until the owner unsaves them, then the next prune can delete them if they are older than 14 days. No second retention job.
 
+Owner rule 2026-12-19, for every paper: each paper keeps its 10 newest stories whatever their age (`RefreshCoordinator.keepNewestPerPaper`), so a low-frequency feed (Construction Physics, claude.dev) never empties its Papers page. A refresh inserts each feed's 10 newest even past the 14-day window, and the prune spares each paper's 10 newest by `publishedAt`. Today still stops at 14 days; the older ones show only on the paper's own page (and in search).
+
 **Storage estimate**, order of magnitude, one phone:
 
 | Piece | Assumption | Size |

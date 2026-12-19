@@ -97,7 +97,7 @@ struct SettingsView: View {
         switch days {
         case 1: "Last 24 hours"
         case 7: "Last week"
-        case 14: "Last 2 weeks (all)"
+        case 14: "Last 2 weeks"
         default: "Last \(days) days"
         }
     }

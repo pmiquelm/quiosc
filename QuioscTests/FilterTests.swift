@@ -55,6 +55,9 @@ final class StoryFilterTests: XCTestCase {
         XCTAssertFalse(allows(filter, daysOld: 3))
         XCTAssertTrue(allows(filter, daysOld: 3, saved: true))
         XCTAssertTrue(allows(filter, daysOld: 3, in: .paper))
+        // Older than two weeks (a paper's kept newest 10): its own page only.
+        XCTAssertFalse(allows(StoryFilter(), daysOld: 30))
+        XCTAssertTrue(allows(StoryFilter(), daysOld: 30, in: .paper))
     }
 
     func testMutedWordsAreWholeWordsIgnoringCaseAndAccents() {
