@@ -158,6 +158,11 @@ enum FeedCatalog {
         // items, each a post; the image is an `enclosure`.
         .init(url: "https://www.construction-physics.com/feed", publication: .constructionPhysics,
               sectionName: "All posts", chip: nil, enabledByDefault: true, verified: true),
+        // claude.dev, Anthropic's developer blog. Fetched 2026-12-19: RSS 2.0,
+        // 24 items, `dc:creator` byline, one `category` (Playbooks,
+        // Engineering…) that becomes the row's section. No images.
+        .init(url: "https://claude.dev/rss.xml", publication: .claudeDev,
+              sectionName: "All posts", chip: nil, enabledByDefault: true, verified: true),
     ]
 
     static func definition(for url: String) -> FeedDefinition? {

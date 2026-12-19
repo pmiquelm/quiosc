@@ -57,6 +57,17 @@ final class RSSParsingTests: XCTestCase {
         XCTAssertNil(d.araBodyHTML, "content:encoded is never stored")
     }
 
+    func testClaudeDevRSS() throws {
+        let d = try XCTUnwrap(Fixture.rss("claudedev_rss", publication: .claudeDev).first)
+        XCTAssertEqual(d.title, "A Synthetic Post")
+        XCTAssertEqual(d.standfirst, "One synthetic sentence about agents.")
+        XCTAssertEqual(d.byline, "Test Writer")
+        XCTAssertEqual(d.section, "Playbooks", "the item's category")
+        XCTAssertEqual(d.canonicalURL.absoluteString, "https://claude.dev/blog/a-synthetic-post/")
+        XCTAssertNil(d.thumbnailURL)
+        XCTAssertNil(d.araBodyHTML)
+    }
+
     func testEconomistRSS() throws {
         let d = try XCTUnwrap(Fixture.rss("economist_rss", publication: .economist, chip: "Leaders").first)
         XCTAssertEqual(d.title, "A synthetic leader")

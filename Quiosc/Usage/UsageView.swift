@@ -265,6 +265,7 @@ extension PublicationID {
         case .guardian: .blue
         case .ara: .orange
         case .constructionPhysics: .teal
+        case .claudeDev: .pink
         case .adHoc: .brown
         }
     }

@@ -81,8 +81,8 @@ final class CatalogChoiceTests: XCTestCase {
     }
 
     func testEveryPaperOffersSeveralSections() {
-        // A newsletter is one feed; only the papers have sections.
-        for publication in PublicationID.papersOrder where publication != .constructionPhysics {
+        // A newsletter or blog is one feed; only the papers have sections.
+        for publication in PublicationID.papersOrder where ![.constructionPhysics, .claudeDev].contains(publication) {
             XCTAssertGreaterThan(FeedCatalog.defaults.filter { $0.publication == publication }.count, 5, publication.rawValue)
         }
     }
