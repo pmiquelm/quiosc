@@ -776,7 +776,7 @@ Five tabs. Owner decision 2026-11-29: Usage joins as the fourth, before Settings
 | Tab | Contents |
 |---|---|
 | Today | All articles, `publishedAt` descending, tie-break `canonicalURL`. Source badge (short name). Unread dot. Section chip if present. Pull to refresh. Filter chip for unread, off by default (read items stay visible). |
-| Papers | Six rows: Economist, New Yorker, New York Times, Guardian, Ara, Construction Physics (added 2026-12-10). Push a list filtered to that publication. Same row view as Today. |
+| Papers | Seven rows: Economist, New Yorker, New York Times, Guardian, Ara, Construction Physics (added 2026-12-10), claude.dev (added 2026-12-19). Push a list filtered to that publication. Same row view as Today. |
 | Saved | `isSaved == true`, same row, newest save or newest published — use published, so it matches the other lists. |
 | Usage | Owner request 2026-11-29: a dashboard of reading. Period (7 days, 30 days, 12 months, all). Totals: stories opened, words read, time, finished, abandoned, words a minute. A bar chart per day or per month stacked by paper (stories, words read or minutes), a row per paper, and the abandoned stories (tap to resume while the story is still stored). **Words read** are the words of the article itself that have been on screen, in our typeset page (`<article>` only) or, with Reader off, on the publisher's page by finding the Reader copy's paragraphs there, so menus and "more stories" after the end never count. They only go up, and rise at most 15 a second, so flicking to the end is not reading. **Time** counts with the story on screen and the app in front, and stops after two minutes without a scroll. Words and time are booked on the day they happen; a story counts on the day it was first opened. **Finished**: 90% of the words read. **Abandoned**: unfinished and not opened for a day. Kept in `reading-log.json` in Application Support, not in SwiftData, so the 14-day prune does not touch it; the tab can clear it. `ReadingTracker` measures, `ReadingLog` stores, `UsageStats` adds up. |
 | Settings | Owner decision 2026-11-28: the fourth tab is Settings, not Limits. Papers: per paper, show in Today or not, and a toggle for every section feed in the catalog with its live status (working, not working, not checked yet). Today filters: how many days back, unread only, hide New Yorker extras, muted words and phrases (whole words, ignoring case and accents; they apply on each paper's page too). Reading offline (moved here from Limits). A link to Limits. Filters hide rows in memory; they never delete a row. |
@@ -802,6 +802,7 @@ Confirmed by GET on 2026-11-01 (RSS 2.0, items with title and link):
 | Economist | `https://www.economist.com/leaders/rss.xml` | Title plus one-sentence description. `guid` is a UUID. No thumbnail in the sample. |
 | Ara | `https://www.ara.cat/rss/latest/` | Confirmed RSS. `<subtitle>` is the standfirst. `description` is article HTML and is stored, sanitized, as `araBodyHTML`. Channel `language` said `es` while the items were Catalan. Do not trust it and do not translate. `guid` is the article URL. |
 | Construction Physics | `https://www.construction-physics.com/feed` | Added 2026-12-10 at the owner's request. Substack RSS 2.0, 20 items, `dc:creator` byline, image as `enclosure`. Treated like every other paper: a capped excerpt; `content:encoded` is never stored. Opens the post in the in-app web view. One feed, no sections. |
+| claude.dev | `https://claude.dev/rss.xml` | Added 2026-12-19 at the owner's request: Anthropic's developer blog. RSS 2.0, 24 items, `dc:creator` byline, one `category` per item (Playbooks, Engineering…) used as the section chip. `description` is a one-line summary; no images, no full text. Opens the post in the in-app web view. One feed, no sections. |
 
 Ara’s directory page `https://www.ara.cat/rss.html` was fetched the same day and lists these section feeds: `latest`, `internacional`, `politica`, `economia`, `societat`, `cultura`, `media`, `esports`, `estils`, `opinio`, `gent`, each under `https://www.ara.cat/rss/{section}/`. One climate link is `https://www.ara.cat/rss/category/section/1059148/`. That numeric path looks unstable. Do not subscribe to it in v1. The directory hrefs other than `latest` were not individually re-fetched; GET them before enabling.
 
@@ -1060,6 +1061,8 @@ try context.delete(model: Article.self, where: #Predicate<Article> {
 ```
 
 Saved rows stay until the owner unsaves them, then the next prune can delete them if they are older than 14 days. No second retention job.
+
+Owner rule 2026-12-19, for every paper: each paper keeps its 10 newest stories whatever their age (`RefreshCoordinator.keepNewestPerPaper`), so a low-frequency feed (Construction Physics, claude.dev) never empties its Papers page. A refresh inserts each feed's 10 newest even past the 14-day window, and the prune spares each paper's 10 newest by `publishedAt`. Today still stops at 14 days; the older ones show only on the paper's own page (and in search).
 
 **Storage estimate**, order of magnitude, one phone:
 
