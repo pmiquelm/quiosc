@@ -97,7 +97,7 @@ struct SettingsView: View {
         switch days {
         case 1: "Last 24 hours"
         case 7: "Last week"
-        case 14: "Last 2 weeks (all)"
+        case 14: "Last 2 weeks"
         default: "Last \(days) days"
         }
     }
@@ -202,6 +202,8 @@ struct PaperSettingsView: View {
             "Each section is a part of the weekly paper."
         case .constructionPhysics:
             "Every post: the essays and the weekly Reading List."
+        case .claudeDev:
+            "Every post: articles, videos and build logs from Anthropic’s developers."
         case .adHoc:
             "Pages shared to Quiosc from other apps."
         }

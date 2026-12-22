@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel>
+<title>Synthetic blog fixture</title>
+<link>https://claude.dev/</link>
+<item>
+<title>A Synthetic Post</title>
+<link>https://claude.dev/blog/a-synthetic-post/</link>
+<guid isPermaLink="true">https://claude.dev/blog/a-synthetic-post/</guid>
+<pubDate>Wed, 16 Dec 2026 12:00:00 GMT</pubDate>
+<description>One synthetic sentence about agents.</description>
+<dc:creator>Test Writer</dc:creator>
+<category>Playbooks</category>
+</item>
+</channel>
+</rss>

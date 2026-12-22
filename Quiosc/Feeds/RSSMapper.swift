@@ -47,6 +47,8 @@ enum RSSMapper {
         } else if publication == .newYorker, let first = item.categories.first {
             // "Culture / Infinite Scroll" → "Infinite Scroll"
             section = short(first.components(separatedBy: " / ").last ?? first, max: 60)
+        } else if publication == .claudeDev, let first = item.categories.first {
+            section = short(first, max: 60)
         } else {
             section = nil
         }

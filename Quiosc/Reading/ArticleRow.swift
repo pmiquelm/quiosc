@@ -126,6 +126,7 @@ struct SourceBadge: View {
         .guardian: .adaptive(light: (0.02, 0.16, 0.39), dark: (0.48, 0.68, 1.00)),
         .ara: .adaptive(light: (0.80, 0.10, 0.20), dark: (1.00, 0.45, 0.50)),
         .constructionPhysics: .adaptive(light: (0.00, 0.45, 0.45), dark: (0.35, 0.85, 0.85)),
+        .claudeDev: .adaptive(light: (0.76, 0.38, 0.26), dark: (0.96, 0.62, 0.50)),
         .adHoc: .adaptive(light: (0.45, 0.33, 0.20), dark: (0.85, 0.72, 0.55)),
     ]
 }

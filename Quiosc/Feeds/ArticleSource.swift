@@ -8,6 +8,8 @@ enum PublicationID: String, Codable, CaseIterable, Sendable {
     case ara
     /// Brian Potter's Substack newsletter (one feed, no sections).
     case constructionPhysics
+    /// Anthropic's developer blog on building with Claude (one feed, no sections).
+    case claudeDev
     /// Pages the owner shared to Quiosc from another app. No feed: see `AdHocImport`.
     case adHoc
 
@@ -19,6 +21,7 @@ enum PublicationID: String, Codable, CaseIterable, Sendable {
         case .guardian: "The Guardian"
         case .ara: "Ara"
         case .constructionPhysics: "Construction Physics"
+        case .claudeDev: "claude.dev"
         case .adHoc: "Ad hoc"
         }
     }
@@ -32,13 +35,14 @@ enum PublicationID: String, Codable, CaseIterable, Sendable {
         case .guardian: "Guardian"
         case .ara: "Ara"
         case .constructionPhysics: "Construction Physics"
+        case .claudeDev: "claude.dev"
         case .adHoc: "Ad hoc"
         }
     }
 
     /// The order of the Papers tab.
     /// The papers that have feeds, in the order of the Papers tab and Settings.
-    static let papersOrder: [PublicationID] = [.economist, .newYorker, .nyt, .guardian, .ara, .constructionPhysics]
+    static let papersOrder: [PublicationID] = [.economist, .newYorker, .nyt, .guardian, .ara, .constructionPhysics, .claudeDev]
 
     /// Every source of stories, shared pages last: the Papers tab and Usage.
     static let allOrder: [PublicationID] = papersOrder + [.adHoc]

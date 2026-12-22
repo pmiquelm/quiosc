@@ -68,14 +68,18 @@ final class RefreshTests: XCTestCase {
         XCTAssertEqual(a.standfirst, "API standfirst")
     }
 
-    func testOldDraftsAreNotInserted() async throws {
+    func testOldDraftsPastTheNewestTenAreNotInserted() async throws {
         let old = Calendar.current.date(byAdding: .day, value: -30, to: Date())!
-        let source = StubSource(id: "feed-a", publication: .economist, drafts: [
+        let recent = (0..<RefreshCoordinator.keepNewestPerPaper).map {
+            makeDraft("https://www.economist.com/new-\($0)", publication: .economist)
+        }
+        let source = StubSource(id: "feed-a", publication: .economist, drafts: recent + [
             makeDraft("https://www.economist.com/old", publication: .economist, publishedAt: old),
-            makeDraft("https://www.economist.com/new", publication: .economist),
         ])
         await coordinator.refresh(using: [source])
-        XCTAssertEqual(try articles().map(\.canonicalURL), ["https://www.economist.com/new"])
+        let urls = Set(try articles().map(\.canonicalURL))
+        XCTAssertEqual(urls.count, RefreshCoordinator.keepNewestPerPaper)
+        XCTAssertFalse(urls.contains("https://www.economist.com/old"))
     }
 
     func testPruneKeepsSavedRows() throws {
@@ -86,10 +90,46 @@ final class RefreshTests: XCTestCase {
         saved.isSaved = true
         context.insert(unsaved)
         context.insert(saved)
+        try fillPaperWithRecentStories()
+
+        coordinator.prune()
+        XCTAssertEqual(Set(try articles().map(\.canonicalURL)).intersection(["https://x.com/1", "https://x.com/2"]), ["https://x.com/2"])
+    }
+
+    /// The paper's newest `keepNewestPerPaper`, all recent, so older rows are
+    /// past both the window and the keep-10 rule.
+    private func fillPaperWithRecentStories(_ publication: PublicationID = .guardian) throws {
+        for i in 0..<RefreshCoordinator.keepNewestPerPaper {
+            let d = makeDraft("https://x.com/recent-\(publication.rawValue)-\(i)", publication: publication)
+            container.mainContext.insert(Article(draft: d, sourceID: "s", fetchedAt: Date()))
+        }
+        try container.mainContext.save()
+    }
+
+    func testPruneKeepsEachPapersNewestTenWhateverTheirAge() throws {
+        let context = container.mainContext
+        // A weekly paper: 12 posts, a week apart, all but two past 14 days.
+        for week in 0..<12 {
+            let date = Calendar.current.date(byAdding: .day, value: -7 * week, to: Date())!
+            let d = makeDraft("https://claude.dev/blog/\(week)/", publication: .claudeDev, publishedAt: date)
+            context.insert(Article(draft: d, sourceID: "s", fetchedAt: date))
+        }
         try context.save()
 
         coordinator.prune()
-        XCTAssertEqual(try articles().map(\.canonicalURL), ["https://x.com/2"])
+        let kept = Set(try articles().map(\.canonicalURL))
+        XCTAssertEqual(kept, Set((0..<10).map { "https://claude.dev/blog/\($0)/" }))
+    }
+
+    func testRefreshInsertsAFeedsNewestTenEvenWhenOld() async throws {
+        let old = Calendar.current.date(byAdding: .day, value: -60, to: Date())!
+        let drafts = (0..<12).map { i in
+            makeDraft("https://www.construction-physics.com/p/\(i)", publication: .constructionPhysics,
+                      publishedAt: old.addingTimeInterval(-Double(i) * 86_400))
+        }
+        await coordinator.refresh(using: [StubSource(id: "cp", publication: .constructionPhysics, drafts: drafts)])
+        let kept = Set(try articles().map(\.canonicalURL))
+        XCTAssertEqual(kept, Set((0..<10).map { "https://www.construction-physics.com/p/\($0)" }))
     }
 
     func testPruneDeletesArchiveFilesWithTheirRows() throws {
@@ -102,7 +142,7 @@ final class RefreshTests: XCTestCase {
         context.insert(saved)
         try ArticleArchive.write(Data("a".utf8), for: unsaved)
         try ArticleArchive.write(Data("b".utf8), for: saved)
-        try context.save()
+        try fillPaperWithRecentStories()
         let doomedFile = try XCTUnwrap(ArticleArchive.existingFile(for: unsaved))
         let keptFile = try XCTUnwrap(ArticleArchive.existingFile(for: saved))
         defer { try? FileManager.default.removeItem(at: keptFile) }
