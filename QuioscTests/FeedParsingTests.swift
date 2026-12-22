@@ -63,7 +63,7 @@ final class RSSParsingTests: XCTestCase {
         XCTAssertEqual(d.standfirst, "One synthetic sentence about agents.")
         XCTAssertEqual(d.byline, "Test Writer")
         XCTAssertEqual(d.section, "Playbooks", "the item's category")
-        XCTAssertEqual(d.canonicalURL.absoluteString, "https://claude.dev/blog/a-synthetic-post/")
+        XCTAssertEqual(d.canonicalURL.absoluteString, "https://claude.dev/blog/a-synthetic-post", "trailing slash dropped; the site redirects to it")
         XCTAssertNil(d.thumbnailURL)
         XCTAssertNil(d.araBodyHTML)
     }
