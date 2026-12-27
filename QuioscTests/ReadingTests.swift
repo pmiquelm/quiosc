@@ -1,3 +1,4 @@
+import WebKit
 import XCTest
 @testable import Quiosc
 
@@ -90,6 +91,56 @@ final class ReaderExtractorTests: XCTestCase {
         XCTAssertNil(ReaderExtractor.page(from: ["title": "T", "content": "<p>Subscribe to keep reading.</p>"]))
         XCTAssertNil(ReaderExtractor.page(from: nil))
         XCTAssertNil(ReaderExtractor.page(from: NSNull()))
+    }
+}
+
+/// A copy already on the phone, opened off screen only to count its words.
+@MainActor
+final class SavedCopyWordCountTests: XCTestCase {
+    private final class Waiter: NSObject, WKNavigationDelegate {
+        var finished: XCTestExpectation?
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finished?.fulfill() }
+    }
+
+    func testTextOnlyRulesCompile() async {
+        let rules = await ContentBlocker.textOnlyRuleList()
+        XCTAssertNotNil(rules)
+    }
+
+    func testCountsWordsOfAnArchiveWithTextOnlyRules() async throws {
+        let sentence = "The quick brown fox jumps over the lazy dog, and then it rests. "
+        let paragraph = "<p>" + String(repeating: sentence, count: 10) + "</p>"
+        let html = "<html><head><title>A headline</title></head><body><article><h1>A headline</h1>"
+            + String(repeating: paragraph, count: 6) + "</article></body></html>"
+        let base = try XCTUnwrap(URL(string: "https://example.com/story"))
+        let waiter = Waiter()
+
+        let source = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        source.navigationDelegate = waiter
+        let made = expectation(description: "page loaded")
+        waiter.finished = made
+        source.loadHTMLString(html, baseURL: base)
+        await fulfillment(of: [made], timeout: 30)
+        let archive: Data? = await withCheckedContinuation { continuation in
+            source.createWebArchiveData { continuation.resume(returning: try? $0.get()) }
+        }
+        let data = try XCTUnwrap(archive)
+
+        let config = WKWebViewConfiguration()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        let compiled = await ContentBlocker.textOnlyRuleList()
+        config.userContentController.add(try XCTUnwrap(compiled))
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
+        view.navigationDelegate = waiter
+        let opened = expectation(description: "archive loaded")
+        waiter.finished = opened
+        view.load(data, mimeType: ArticleArchive.mimeType, characterEncodingName: "utf-8", baseURL: base)
+        await fulfillment(of: [opened], timeout: 30)
+
+        let extracted = await ReaderExtractor.extract(from: view)
+        let page = try XCTUnwrap(extracted)
+        // 13 words a sentence, 10 sentences, 6 paragraphs.
+        XCTAssertEqual(Double(page.wordCount), 780, accuracy: 10)
     }
 }
 

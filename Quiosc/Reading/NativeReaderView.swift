@@ -33,6 +33,7 @@ struct NativeReaderView: UIViewRepresentable {
         // The page's own background (--bg below), so a bounce shows no seam.
         view.backgroundColor = NativeReaderPage.background
         view.scrollView.backgroundColor = NativeReaderPage.background
+        setIndicatorStyle(of: view, context: context)
         context.coordinator.observe(view)
         handle?.webView = view
         view.loadHTMLString(html, baseURL: nil)
@@ -41,12 +42,20 @@ struct NativeReaderView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
+        setIndicatorStyle(of: view, context: context)
         context.coordinator.onLink = onLink
         context.coordinator.onParagraph = onParagraph
         if context.coordinator.loadedHTML != html {
             context.coordinator.loadedHTML = html
             view.loadHTMLString(html, baseURL: nil)
         }
+    }
+
+    /// Left to itself, the scroll bar stayed dark on the dark page and could
+    /// not be seen (owner report 2026-12-27). Reading `colorScheme` here also
+    /// brings an update when the phone changes between light and dark.
+    private func setIndicatorStyle(of view: WKWebView, context: Context) {
+        view.scrollView.indicatorStyle = context.environment.colorScheme == .dark ? .white : .black
     }
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {

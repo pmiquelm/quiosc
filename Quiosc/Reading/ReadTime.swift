@@ -11,8 +11,9 @@ import WebKit
 ///    Usage log), or `defaultWordsPerMinute` until there is enough of it.
 ///
 /// The word count comes from the Guardian API's `wordcount`, the text Ara puts
-/// in its feed, the page's schema.org `wordCount`, or the story itself once it
-/// has been on screen (the same count the Usage tab uses).
+/// in its feed, the page's schema.org `wordCount`, the story's text when a copy
+/// is saved on the phone, or the story itself once it has been on screen (the
+/// same count the Usage tab uses).
 enum ReadTime {
     /// A typical adult reading non-fiction on a screen.
     static let defaultWordsPerMinute = 230.0
