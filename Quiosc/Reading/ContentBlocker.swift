@@ -131,6 +131,31 @@ enum ContentBlocker {
         return list
     }
 
+    // MARK: Text only
+
+    nonisolated static let textOnlyIdentifier = "com.miquelmir.quiosc.textonly.v1"
+
+    /// Everything but the page itself, for counting the words of a saved copy:
+    /// nothing is fetched from the network for it.
+    nonisolated static let textOnlyRulesJSON = """
+    [
+      {"trigger": {"url-filter": ".*", "resource-type": ["image", "style-sheet", "script", "font", "raw", "svg-document", "media", "popup"]},
+       "action": {"type": "block"}},
+      {"trigger": {"url-filter": ".*", "resource-type": ["document"], "load-context": ["child-frame"]},
+       "action": {"type": "block"}}
+    ]
+    """
+
+    static func textOnlyRuleList() async -> WKContentRuleList? {
+        let store: WKContentRuleListStore? = WKContentRuleListStore.default()
+        guard let store else { return nil }
+        return await withCheckedContinuation { continuation in
+            store.compileContentRuleList(forIdentifier: textOnlyIdentifier, encodedContentRuleList: textOnlyRulesJSON) { list, _ in
+                continuation.resume(returning: list)
+            }
+        }
+    }
+
     /// Call before the first load so the first page is already clean.
     static func install(in controller: WKUserContentController) async {
         if let list = await ruleList() {

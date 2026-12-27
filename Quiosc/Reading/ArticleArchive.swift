@@ -222,6 +222,9 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
     private var rerunRequested = false
     /// Set for the overnight task, which runs with the app off screen.
     private var inBackground = false
+    /// Saved copies with no story to count, so they are not tried again
+    /// until the app is next launched.
+    private var uncountable = Set<String>()
     /// Why the last page load failed, for Diagnostics.
     private var lastLoadProblem = ""
 
@@ -260,23 +263,26 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
     /// every other rule (prefetch on, Wi-Fi unless cellular is allowed, sites
     /// the owner has opened) and stops when the task is cancelled.
     func run(inBackground: Bool = false) async {
-        guard PrefetchSettings.enabled else { return }
         guard !isRunning else {
             rerunRequested = true
             return
         }
         self.inBackground = inBackground
-        guard canContinue() else {
-            Diagnostics.shared.log(.offline, "not started\(inBackground ? " (background)" : ""): \(stopReason())")
-            self.inBackground = false
-            return
-        }
-
         isRunning = true
         defer {
             isRunning = false
             self.inBackground = false
             webView = nil
+        }
+
+        // Needs no network, so before the Wi-Fi rule; and shared pages are
+        // kept even with offline saving off.
+        await countSavedCopies()
+
+        guard PrefetchSettings.enabled else { return }
+        guard canContinue() else {
+            Diagnostics.shared.log(.offline, "not started\(inBackground ? " (background)" : ""): \(stopReason())")
+            return
         }
 
         repeat {
@@ -410,15 +416,14 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         try? await Task.sleep(for: Self.settleDelay)
         // Only a page with an article on it: not a blank page, a bot check
         // ("Just a moment…"), a login wall or a paywall teaser. The same test
-        // as Reader; nothing from it is kept.
-        guard await ReaderExtractor.extract(from: view) != nil else {
+        // as Reader; only its word count is kept.
+        guard let page = await ReaderExtractor.extract(from: view) else {
             Logger.reading.info("prefetch: no article on the page, not saved")
             let title = (view.title ?? "").prefix(60)
             Diagnostics.shared.log(.offline, "not saved \(name): no article on the page (title \"\(title)\")")
             return false
         }
-        // The read time on the row, if the page states it (metadata only).
-        if let facts = await ReadTime.pageFacts(in: view) { article.apply(facts) }
+        await noteReadTime(of: article, page: page, in: view)
 
         let data: Data? = await withCheckedContinuation { continuation in
             view.createWebArchiveData { result in
@@ -440,6 +445,58 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
         }
     }
 
+    /// The read time on the row: the story's own words, and the paper's
+    /// figure if the page states one. Only the numbers are kept.
+    private func noteReadTime(of article: Article, page: ReaderExtractor.Page, in view: WKWebView) async {
+        let facts = await ReadTime.pageFacts(in: view)
+        guard article.modelContext != nil else { return } // pruned meanwhile
+        let words = page.wordCount
+        if words > 0, article.wordCount != words { article.wordCount = words }
+        if let facts { article.apply(facts) }
+    }
+
+    /// Owner report 2026-12-27: stories on the phone with no read time. Copies
+    /// saved before the words were counted, and pages shared to Quiosc, are
+    /// opened once from disk, off screen, to count them.
+    private func countSavedCopies() async {
+        let descriptor = FetchDescriptor<Article>(predicate: #Predicate {
+            $0.archivePath != nil && $0.wordCount == nil && $0.publisherMinutes == nil
+        })
+        let waiting = ((try? context.fetch(descriptor)) ?? []).filter { !uncountable.contains($0.canonicalURL) }
+        guard !waiting.isEmpty else { return }
+
+        let config = WKWebViewConfiguration()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        config.websiteDataStore = .nonPersistent()
+        if let rules = await ContentBlocker.textOnlyRuleList() { config.userContentController.add(rules) }
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
+        view.navigationDelegate = self
+
+        var counted = 0
+        for article in waiting {
+            guard !Task.isCancelled, inBackground || UIApplication.shared.applicationState == .active else { break }
+            guard article.modelContext != nil, let url = article.url,
+                  let file = ArticleArchive.existingFile(for: article) else { continue }
+            let key = article.canonicalURL
+            let data = await Task.detached(priority: .utility) { try? Data(contentsOf: file) }.value
+            guard let data else { continue }
+            let loaded = await load(in: view) {
+                view.load(data, mimeType: ArticleArchive.mimeType, characterEncodingName: "utf-8", baseURL: url)
+            }
+            if !loaded { view.stopLoading() }
+            guard loaded, let page = await ReaderExtractor.extract(from: view) else {
+                // Cut short is not the copy's fault: try it again next time.
+                if !Task.isCancelled { uncountable.insert(key) }
+                continue
+            }
+            await noteReadTime(of: article, page: page, in: view)
+            counted += 1
+        }
+        view.navigationDelegate = nil
+        try? context.save()
+        Diagnostics.shared.log(.offline, "read time: counted \(counted) of \(waiting.count) copies already on the phone")
+    }
+
     private func loader() async -> WKWebView {
         if let webView { return webView }
         let config = WKWebViewConfiguration()
@@ -454,10 +511,14 @@ final class ArchivePrefetcher: NSObject, ObservableObject {
     }
 
     private func load(_ url: URL, in view: WKWebView) async -> Bool {
+        await load(in: view) { view.load(URLRequest(url: url)) }
+    }
+
+    private func load(in view: WKWebView, start: () -> Void) async -> Bool {
         mainFrameFailed = false
         return await withCheckedContinuation { continuation in
             pending = continuation
-            view.load(URLRequest(url: url))
+            start()
             timeoutTask = Task { [weak self] in
                 try? await Task.sleep(for: Self.pageTimeout)
                 guard !Task.isCancelled else { return }

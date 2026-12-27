@@ -41,6 +41,9 @@ enum ReaderExtractor {
         let bodyHTML: String
         /// The page this was read from (the story, or a link followed from it).
         var url: URL?
+
+        /// Words in the story itself, for its read time.
+        var wordCount: Int { WordCount.count(html: bodyHTML) }
     }
 
     /// Less text than this is a teaser or a failed parse: fall back to Safari's Reader.
